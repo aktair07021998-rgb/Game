@@ -1,25 +1,7 @@
 <!doctype html>
-<html lang="uk">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#111a24">
-<title>Game — 0.0.1</title>
-<style>
-*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;min-height:100vh;min-height:100dvh;background:#111a24;color:#edf2f7;font:16px system-ui,sans-serif;display:grid;place-items:center;padding:24px;padding-top:max(24px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom))}main{width:min(100%,360px);text-align:center}h1{font-size:clamp(38px,12vw,64px);letter-spacing:.14em;margin:0 0 8px}p{color:#a7bacb;line-height:1.5}button{width:100%;min-height:56px;border:0;border-radius:12px;background:#d7e4f0;color:#14202b;font:600 17px system-ui;cursor:pointer;touch-action:manipulation;margin-top:24px}button:active{transform:scale(.98)}button:focus-visible{outline:2px solid #fff;outline-offset:4px}small{color:#94a9bb}#status{color:#b4e2c0;min-height:24px}.secondary{background:#263544;color:#edf2f7;margin-top:8px}section[hidden]{display:none}
-</style>
-</head>
-<body><main>
-<section id="menu"><small>ПРОТОТИП 0.0.1</small><h1>GAME</h1><p>Перший мобільний запуск</p><button id="start" type="button">Почати</button></section>
-<section id="game" hidden><small>ПРОТОТИП 0.0.1</small><h1>GAME</h1><p>Ігровий екран</p><button id="test" type="button">Перевірити натискання</button><p id="count" aria-live="polite">Натискань: 0</p><button id="back" class="secondary" type="button">До меню</button></section>
-<p id="status" role="status">Запуск…</p><small id="timing"></small>
-</main><script>
-'use strict';
-const byId=id=>document.getElementById(id);
-let count=0;
-byId('start').onclick=()=>{byId('menu').hidden=true;byId('game').hidden=false;byId('test').focus();};
-byId('test').onclick=()=>{byId('count').textContent='Натискань: '+(++count);};
-byId('back').onclick=()=>{byId('game').hidden=true;byId('menu').hidden=false;byId('start').focus();};
-byId('status').textContent='Готово';
-byId('timing').textContent='Ініціалізація: '+Math.round(performance.now())+' мс';
-</script></body></html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#111a24"><title>Game — 0.0.2</title><style>
+*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:#111a24;color:#edf2f7;font:16px system-ui,sans-serif;overscroll-behavior:none}section[hidden]{display:none!important}#menu{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;text-align:center}#menu>div{width:min(100%,360px)}h1{font-size:clamp(38px,12vw,64px);letter-spacing:.14em;margin:8px 0}p,small{color:#a7bacb}button{border:0;border-radius:10px;background:#d7e4f0;color:#14202b;font:600 16px system-ui;cursor:pointer;touch-action:manipulation;min-height:44px;min-width:44px;padding:8px 14px}#start{width:100%;margin:24px 0 12px;min-height:56px}#status{color:#b4e2c0}#game{height:100vh;height:100dvh;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:#111a24}header b{letter-spacing:.12em}header button,.controls button{background:#263b4b;color:#edf2f7}#field{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none}canvas{display:block;width:100%;height:100%;touch-action:none}.controls{position:absolute;right:12px;bottom:12px;display:grid;gap:8px}.hint{position:absolute;top:10px;left:12px;pointer-events:none;color:#b8cbd8;font-size:12px;background:#111a24c9;border-radius:6px;padding:6px 8px}footer{font-size:12px;color:#b8cbd8;font-variant-numeric:tabular-nums}button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+</style></head><body>
+<section id="menu"><div><small>ПРОТОТИП 0.0.2</small><h1>GAME</h1><p>Тест ігрового простору</p><button id="start" type="button">Почати</button><p id="status" role="status">Запуск…</p><small id="timing"></small></div></section>
+<section id="game" hidden><header><b>GAME <small>0.0.2</small></b><button id="back" type="button">Меню</button></header><div style="position:relative;flex:1;min-height:0;display:flex"><div id="field"><canvas id="canvas" aria-label="Тестове ігрове поле"></canvas><div class="hint">Перетягни • масштаб двома пальцями</div></div><div class="controls"><button id="plus" aria-label="Наблизити">+</button><button id="minus" aria-label="Віддалити">−</button><button id="reset" aria-label="Скинути камеру">⌂</button></div></div><footer><span id="zoom-value">1.00×</span><span id="fps">— FPS</span><span>Малювання: <span id="paint-time">— мс</span></span></footer></section>
+<script src="./game.js?v=0.0.2"></script></body></html>
