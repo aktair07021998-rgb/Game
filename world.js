@@ -12,6 +12,8 @@ function limitCamera(c,w,h,mode){const z=clamp(c.z,1,MAX_ZOOM),g=strength(z,mode
 function visibleCopies(cx,s,w){const span=360*s,first=Math.ceil((-cx-span)/span),last=Math.floor((w-cx)/span);const out=[];for(let i=first;i<=last;i++)out.push(i);return out;}
 function scaleBar(w,s,lat){const kmPerPx=111.195*Math.cos(lat*Math.PI/180)/s,target=Math.min(80,w*.22)*kmPerPx;if(!Number.isFinite(target)||target<=0)return null;const p=10**Math.floor(Math.log10(target));const km=[5,2,1].map(n=>n*p).find(n=>n<=target)||p/2;return {km,px:km/kmPerPx};}
 
+function detailVisible(z,g){return z>=12&&g<=.0001;}
+function bboxVisible(b,s,cx,cy,w,h){return cx+b[2]*s>=-2&&cx+b[0]*s<=w+2&&cy+b[3]*s>=-2&&cy+b[1]*s<=h+2;}
 function politicalVisible(z,g){return z>=3&&g<=.0001;}
 function labelZoom(area){return area>=1000000?3:area>=250000?3.5:area>=70000?4.5:area>=20000?6:8;}
 function intersects(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
@@ -57,7 +59,7 @@ function renderGlobe(out,tw,th,source,sw,sh,w,h,c,g,detail=false){
 }
 const by=id=>document.getElementById(id),mon=window.GameMonitor;
 const field=by('map-field'),canvas=by('world-canvas'),message=by('map-message'),view=by('map-view'),ctx=canvas.getContext('2d',{alpha:false}),fingers=new Map();
-let active=false,loading=false,land=null,w=0,h=0,dpr=1,c={z:1,lon:0,lat:0},raf=0,mode=false,weight=0,animation=null,texture=null,buffer=null,refineTimer=0,motionUntil=0,needsRefine=false,political=null,politicalLoading=false,politicalRetryAt=0,labelHits=[],selectedCountry=null,tap=null;
+let active=false,loading=false,land=null,w=0,h=0,dpr=1,c={z:1,lon:0,lat:0},raf=0,mode=false,weight=0,animation=null,texture=null,buffer=null,refineTimer=0,motionUntil=0,needsRefine=false,political=null,politicalLoading=false,politicalRetryAt=0,labelHits=[],selectedCountry=null,tap=null,detail=null,detailLoading=false,detailRetryAt=0;
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
 function initTexture(){
  if(texture)return true;
@@ -71,7 +73,29 @@ function currentG(){return strength(c.z,weight);}
 function reset(){clearRefine();motionUntil=0;stopAnimation();c={z:1,lon:0,lat:0};schedule();}
 function size(){if(!active)return;const r=field.getBoundingClientRect();if(!r.width||!r.height)return;w=r.width;h=r.height;dpr=Math.min(window.devicePixelRatio||1,2);const cw=Math.round(w*dpr),ch=Math.round(h*dpr);for(const target of [canvas]){if(target.width!==cw)target.width=cw;if(target.height!==ch)target.height=ch;}if(!animation)c=limitCamera(c,w,h,mode?1:0);schedule();}
 function schedule(){if(active&&!document.hidden&&!raf)raf=requestAnimationFrame(draw);}
-function flatDraw(){const s=fit(w,h)*c.z,lat=flatLat(c.lat,s,h),cx=w/2-(c.lon+180)*s,cy=h/2-(90-lat)*s;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#142c3c';ctx.fillRect(0,0,w,h);ctx.save();ctx.beginPath();ctx.rect(w/2-180*s,h/2-(90-lat)*s,360*s,180*s);ctx.clip();ctx.fillStyle='#779083';ctx.strokeStyle='#a1b5a4';for(const i of visibleCopies(cx,s,w)){ctx.save();ctx.translate(cx+i*360*s,cy);ctx.scale(s,s);ctx.fill(land,'evenodd');ctx.lineWidth=.65/s;ctx.stroke(land);ctx.restore();}ctx.restore();}
+async function loadDetail(){
+ if(detail||detailLoading||performance.now()<detailRetryAt)return;
+ detailLoading=true;const start=performance.now();mon?.status('Детальна географія','Завантаження');
+ try{
+  const files=await Promise.all(['detail-land.json','detail-borders.json','detail-countries.json'].map(async name=>{const r=await fetch('./'+name+'?v=0.0.16');if(!r.ok)throw Error(name+' HTTP '+r.status);const raw=await r.text();return {data:JSON.parse(raw),bytes:new Blob([raw]).size};}));
+  const [a,b,country]=files.map(f=>f.data);if(!Array.isArray(a.entries)||!Array.isArray(b.entries)||!Array.isArray(country.countries))throw Error('Invalid detail data');
+  detail={land:a.entries,borders:b.entries,countries:prepareCountries(country.countries)};
+  mon?.status('Детальна географія','Готово',Math.round(files.reduce((n,f)=>n+f.bytes,0)/1024)+' КіБ · '+Math.round(performance.now()-start)+' мс');schedule();
+ }catch(e){detailRetryAt=performance.now()+5000;mon?.status('Детальна географія','Помилка',e.message);console.warn('Detail layer:',e);}
+ finally{detailLoading=false;}
+}
+function drawDetail(entries,s,cx,cy,fill){
+ for(const i of visibleCopies(cx,s,w)){
+  const x=cx+i*360*s;ctx.save();ctx.translate(x,cy);ctx.scale(s,s);
+  for(const entry of entries){if(!bboxVisible(entry.b,s,x,cy,w,h))continue;if(!entry.path)entry.path=new Path2D(entry.p);
+   if(fill){ctx.fill(entry.path,'evenodd');ctx.lineWidth=.65/s;ctx.stroke(entry.path);}
+   else{ctx.lineWidth=.72/s;ctx.setLineDash(entry.d?[3/s,3/s]:[]);ctx.stroke(entry.path);}
+  }ctx.restore();
+ }
+}
+function useDetail(){return detail&&detailVisible(c.z,currentG());}
+mon?.status('Детальна географія','Очікує','від 12×');
+function flatDraw(){const s=fit(w,h)*c.z,lat=flatLat(c.lat,s,h),cx=w/2-(c.lon+180)*s,cy=h/2-(90-lat)*s;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#142c3c';ctx.fillRect(0,0,w,h);ctx.save();ctx.beginPath();ctx.rect(w/2-180*s,h/2-(90-lat)*s,360*s,180*s);ctx.clip();ctx.fillStyle='#779083';ctx.strokeStyle='#a1b5a4';if(useDetail()){drawDetail(detail.land,s,cx,cy,true);}else for(const i of visibleCopies(cx,s,w)){ctx.save();ctx.translate(cx+i*360*s,cy);ctx.scale(s,s);ctx.fill(land,'evenodd');ctx.lineWidth=.65/s;ctx.stroke(land);ctx.restore();}ctx.restore();}
 async function loadPolitical(){
  if(political||politicalLoading||performance.now()<politicalRetryAt)return;
  politicalLoading=true;mon?.status('Політичний шар','Завантаження');const started=performance.now();
@@ -82,7 +106,7 @@ async function loadPolitical(){
 function mapTransform(){const s=fit(w,h)*c.z,lat=flatLat(c.lat,s,h);return {s,cx:w/2-(c.lon+180)*s,cy:h/2-(90-lat)*s};}
 function closeCountry(){selectedCountry=null;by('country-card').hidden=true;}
 function showCountry(id){const p=political?.countries.find(r=>r.id===id);if(!p)return;selectedCountry=p.id;by('country-name').textContent=p.name;by('country-id').textContent=p.id;by('hud-close').click();by('country-card').hidden=false;}
-function selectAt(p){if(!political||!politicalVisible(c.z,currentG()))return;const label=labelHits.find(b=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h);if(label){showCountry(label.id);return;}const {s,cx,cy}=mapTransform(),y=(p.y-cy)/s,x=(((p.x-cx)/s)%360+360)%360;const hit=findCountry(political.countries,x,y);if(hit)showCountry(hit.id);else closeCountry();}
+function selectAt(p){if(!political||!politicalVisible(c.z,currentG()))return;const label=labelHits.find(b=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h);if(label){showCountry(label.id);return;}const {s,cx,cy}=mapTransform(),y=(p.y-cy)/s,x=(((p.x-cx)/s)%360+360)%360;const hit=findCountry(useDetail()?detail.countries:political.countries,x,y);if(hit)showCountry(hit.id);else closeCountry();}
 function drawPolitical(){
  labelHits=[];
  if(!political){loadPolitical();return;}
@@ -90,7 +114,7 @@ function drawPolitical(){
  ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
  ctx.beginPath();ctx.rect(0,Math.max(0,cy),w,Math.max(0,Math.min(h,cy+180*s)-Math.max(0,cy)));ctx.clip();
  ctx.lineJoin='round';ctx.lineCap='round';ctx.strokeStyle='rgba(28,48,44,.68)';
- for(const i of visibleCopies(cx,s,w)){ctx.save();ctx.translate(cx+i*360*s,cy);ctx.scale(s,s);ctx.lineWidth=.72/s;ctx.stroke(political.path);ctx.restore();}
+ if(useDetail()){drawDetail(detail.borders,s,cx,cy,false);}else for(const i of visibleCopies(cx,s,w)){ctx.save();ctx.translate(cx+i*360*s,cy);ctx.scale(s,s);ctx.lineWidth=.72/s;ctx.stroke(political.path);ctx.restore();}
  ctx.font='400 10px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#203a34';ctx.strokeStyle='rgba(174,194,177,.85)';ctx.lineWidth=2;const used=[];
  const blocks=[{x:w-68,y:Math.max(0,h-260),w:68,h:260},{x:0,y:0,w,h:25},{x:0,y:h-25,w:190,h:25}];
  const labels=political.labels.filter(p=>c.z>=labelZoom(p.area));
@@ -124,8 +148,8 @@ function refineLater(){clearRefine();if(active&&!document.hidden&&needsRefine&&!
 function draw(now){
  raf=0;if(!active||!ctx||!w||!h||!land)return;const t=performance.now();
  if(animation){const p=clamp((now-animation.start)/animation.duration,0,1),e=smooth(0,1,p);weight=lerp(animation.from,animation.to,e);c.z=lerp(animation.zoomFrom,animation.zoomTo,e);if(p===1){animation=null;c=limitCamera(c,w,h,mode?1:0);}}
- const g=currentG();if(!politicalVisible(c.z,g)){labelHits=[];if(selectedCountry)closeCountry();}const moving=Boolean(animation||fingers.size||performance.now()<motionUntil);if(g>.0001&&texture){globeDraw(g,moving);needsRefine=moving;}else{flatDraw();if(politicalVisible(c.z,g))drawPolitical();needsRefine=false;clearRefine();}
- const ruler=by('map-scale');const bar=g<=.0001?scaleBar(w,fit(w,h)*c.z,flatLat(c.lat,fit(w,h)*c.z,h)):null;ruler.hidden=!bar;if(bar){by('map-scale-line').style.width=bar.px+'px';by('map-scale-text').textContent=bar.km>=1?bar.km+' км':Math.round(bar.km*1000)+' м';}by('map-plus').disabled=c.z>=MAX_ZOOM-1e-6;by('map-minus').disabled=c.z<=1+1e-6;by('map-zoom').textContent=c.z.toFixed(1)+'×';by('map-mode').textContent=g>.96?'Глобус':g>.0001?'Перехід':mode?'Глобус · карта':'Карта';const ms=performance.now()-t;by('map-paint').textContent=ms.toFixed(1)+' мс';mon?.record(ms,{bytes:canvas.width*canvas.height*4+(texture?.data.byteLength||0)+(buffer?buffer.image.data.byteLength+buffer.canvas.width*buffer.canvas.height*4:0),canvas:canvas.width+'×'+canvas.height,mode:by('map-mode').textContent+' · '+c.z.toFixed(1)+'×',labels:labelHits.length,countries:political?.countries.length||0});message.hidden=true;if(animation)schedule();else if(needsRefine&&!fingers.size)refineLater();
+ const g=currentG();if(!politicalVisible(c.z,g)){labelHits=[];if(selectedCountry)closeCountry();}const moving=Boolean(animation||fingers.size||performance.now()<motionUntil);if(g>.0001&&texture){globeDraw(g,moving);needsRefine=moving;}else{if(detailVisible(c.z,g)&&!detail)loadDetail();flatDraw();if(politicalVisible(c.z,g))drawPolitical();needsRefine=false;clearRefine();}
+ const ruler=by('map-scale');const bar=g<=.0001?scaleBar(w,fit(w,h)*c.z,flatLat(c.lat,fit(w,h)*c.z,h)):null;ruler.hidden=!bar;if(bar){by('map-scale-line').style.width=bar.px+'px';by('map-scale-text').textContent=bar.km>=1?bar.km+' км':Math.round(bar.km*1000)+' м';}by('map-plus').disabled=c.z>=MAX_ZOOM-1e-6;by('map-minus').disabled=c.z<=1+1e-6;by('map-zoom').textContent=c.z.toFixed(1)+'×';by('map-mode').textContent=g>.96?'Глобус':g>.0001?'Перехід':mode?'Глобус · карта':'Карта';const ms=performance.now()-t;by('map-paint').textContent=ms.toFixed(1)+' мс';mon?.record(ms,{bytes:canvas.width*canvas.height*4+(texture?.data.byteLength||0)+(buffer?buffer.image.data.byteLength+buffer.canvas.width*buffer.canvas.height*4:0),canvas:canvas.width+'×'+canvas.height,mode:by('map-mode').textContent+' · '+c.z.toFixed(1)+'×'+(useDetail()?' · 1:50m':' · 1:110m'),labels:labelHits.length,countries:political?.countries.length||0});message.hidden=true;if(animation)schedule();else if(needsRefine&&!fingers.size)refineLater();
 }
 async function load(){if(land||loading)return;if(!ctx||typeof Path2D==='undefined'){mon?.status('Карта суші','Помилка','Canvas недоступний');message.textContent='Canvas недоступний';return;}loading=true;mon?.status('Карта суші','Завантаження');const started=performance.now();view.disabled=true;message.hidden=false;message.textContent='Завантаження карти…';try{const response=await fetch('./land.json?v=0.0.8');if(!response.ok)throw Error('HTTP '+response.status);const raw=await response.text(),data=JSON.parse(raw);if(typeof data.path!=='string'||!data.path.length)throw Error('Invalid map');land=new Path2D(data.path);mon?.status('Карта суші','Готово',Math.round(new Blob([raw]).size/1024)+' КіБ · '+Math.round(performance.now()-started)+' мс');view.disabled=false;schedule();}catch(e){mon?.status('Карта суші','Помилка',e.message);message.textContent='Не вдалося завантажити карту. Відкрий гру повторно.';}finally{loading=false;}}
 function toggle(){
