@@ -9,6 +9,9 @@ const flatLat=(lat,s,h)=>{const limit=Math.max(0,90-h/(2*s));return clamp(lat,-l
 const radius=(w,h,g)=>lerp(Math.hypot(w,h)*.55,Math.min(w,h)*.43,g);
 function limitCamera(c,w,h,mode){const g=strength(c.z,mode);return {z:clamp(c.z,1,16),lon:wrap(c.lon),lat:clamp(c.lat,lerp(flatLat(-90,fit(w,h)*c.z,h),-85,g),lerp(flatLat(90,fit(w,h)*c.z,h),85,g))};}
 
+function politicalVisible(z,g){return z>=3&&g<=.0001;}
+function labelZoom(area){return area>=1000000?3:area>=250000?4:area>=70000?5.5:area>=20000?8:11;}
+function intersects(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 function qualitySize(w,h,dpr,moving){
  const cap=moving?360:800, factor=Math.min(moving?1:dpr,cap/Math.max(w,h));
  return {bw:Math.max(1,Math.round(w*factor)),bh:Math.max(1,Math.round(h*factor))};
@@ -46,7 +49,7 @@ function renderGlobe(out,tw,th,source,sw,sh,w,h,c,g,detail=false){
 }
 const by=id=>document.getElementById(id);
 const field=by('map-field'),canvas=by('world-canvas'),message=by('map-message'),view=by('map-view'),ctx=canvas.getContext('2d',{alpha:false}),fingers=new Map();
-let active=false,loading=false,land=null,w=0,h=0,dpr=1,c={z:1,lon:0,lat:0},raf=0,mode=false,weight=0,animation=null,texture=null,buffer=null,refineTimer=0,motionUntil=0,needsRefine=false;
+let active=false,loading=false,land=null,w=0,h=0,dpr=1,c={z:1,lon:0,lat:0},raf=0,mode=false,weight=0,animation=null,texture=null,buffer=null,refineTimer=0,motionUntil=0,needsRefine=false,political=null,politicalLoading=false,politicalRetryAt=0;
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
 function initTexture(){
  if(texture)return true;
@@ -61,6 +64,36 @@ function reset(){clearRefine();motionUntil=0;stopAnimation();c={z:1,lon:0,lat:0}
 function size(){if(!active)return;const r=field.getBoundingClientRect();if(!r.width||!r.height)return;w=r.width;h=r.height;dpr=Math.min(window.devicePixelRatio||1,2);const cw=Math.round(w*dpr),ch=Math.round(h*dpr);for(const target of [canvas]){if(target.width!==cw)target.width=cw;if(target.height!==ch)target.height=ch;}if(!animation)c=limitCamera(c,w,h,mode?1:0);schedule();}
 function schedule(){if(active&&!document.hidden&&!raf)raf=requestAnimationFrame(draw);}
 function flatDraw(){const s=fit(w,h)*c.z,lat=flatLat(c.lat,s,h),cx=w/2-(c.lon+180)*s,cy=h/2-(90-lat)*s;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#142c3c';ctx.fillRect(0,0,w,h);ctx.save();ctx.beginPath();ctx.rect(w/2-180*s,h/2-(90-lat)*s,360*s,180*s);ctx.clip();ctx.fillStyle='#779083';ctx.strokeStyle='#a1b5a4';for(let i=-1;i<=1;i++){ctx.save();ctx.translate(cx+i*360*s,cy);ctx.scale(s,s);ctx.fill(land,'evenodd');ctx.lineWidth=.65/s;ctx.stroke(land);ctx.restore();}ctx.restore();}
+async function loadPolitical(){
+ if(political||politicalLoading||performance.now()<politicalRetryAt)return;
+ politicalLoading=true;
+ try{const response=await fetch('./countries.json?v=0.0.12');if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(typeof data.path!=='string'||!Array.isArray(data.labels))throw Error('Invalid political data');political={path:new Path2D(data.path),labels:data.labels};schedule();}
+ catch(e){politicalRetryAt=performance.now()+5000;console.warn('Political layer:',e);}
+ finally{politicalLoading=false;}
+}
+function drawPolitical(){
+ if(!political){loadPolitical();return;}
+ const s=fit(w,h)*c.z,lat=flatLat(c.lat,s,h),cx=w/2-(c.lon+180)*s,cy=h/2-(90-lat)*s;
+ ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
+ ctx.beginPath();ctx.rect(0,Math.max(0,cy),w,Math.min(h,cy+180*s)-Math.max(0,cy));ctx.clip();
+ ctx.lineJoin='round';ctx.lineCap='round';ctx.strokeStyle='rgba(28,48,44,.68)';
+ for(let i=-1;i<=1;i++){ctx.save();ctx.translate(cx+i*360*s,cy);ctx.scale(s,s);ctx.lineWidth=.72/s;ctx.stroke(political.path);ctx.restore();}
+ ctx.font='400 10px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#203a34';ctx.strokeStyle='rgba(174,194,177,.85)';ctx.lineWidth=2;const used=[];
+ for(const p of political.labels){
+  if(c.z<labelZoom(p.area))continue;
+  const x0=cx+p.x*s,y=cy+p.y*s;
+  if(y<16||y>h-16)continue;
+  const tw=ctx.measureText(p.name).width;
+  for(let i=-1;i<=1;i++){const x=x0+i*360*s;
+   const box={x:x-tw/2-5,y:y-8,w:tw+10,h:16};
+   if(box.x<5||box.x+box.w>w-5||used.some(b=>intersects(b,box)))continue;
+   if(intersects(box,{x:w-68,y:Math.max(0,h-260),w:68,h:260})||intersects(box,{x:0,y:0,w:w,h:25})||intersects(box,{x:0,y:h-25,w:190,h:25}))continue;
+   if(p.area<1000000&&tw>s*Math.sqrt(p.area/12364)*1.45)continue;
+   ctx.strokeText(p.name,x,y);ctx.fillText(p.name,x,y);used.push(box);
+  }
+ }
+ ctx.restore();
+}
 function globeDraw(g,moving){
  const {bw,bh}=qualitySize(w,h,dpr,moving);
  if(!buffer||buffer.canvas.width!==bw||buffer.canvas.height!==bh){
@@ -76,7 +109,7 @@ function refineLater(){clearRefine();if(active&&!document.hidden&&needsRefine&&!
 function draw(now){
  raf=0;if(!active||!ctx||!w||!h||!land)return;const t=performance.now();
  if(animation){const p=clamp((now-animation.start)/animation.duration,0,1),e=smooth(0,1,p);weight=lerp(animation.from,animation.to,e);c.z=lerp(animation.zoomFrom,animation.zoomTo,e);if(p===1){animation=null;c=limitCamera(c,w,h,mode?1:0);}}
- const g=currentG(),moving=Boolean(animation||fingers.size||performance.now()<motionUntil);if(g>.0001&&texture){globeDraw(g,moving);needsRefine=moving;}else{flatDraw();needsRefine=false;clearRefine();}
+ const g=currentG(),moving=Boolean(animation||fingers.size||performance.now()<motionUntil);if(g>.0001&&texture){globeDraw(g,moving);needsRefine=moving;}else{flatDraw();if(politicalVisible(c.z,g))drawPolitical();needsRefine=false;clearRefine();}
  by('map-zoom').textContent=c.z.toFixed(1)+'×';by('map-mode').textContent=g>.96?'Глобус':g>.0001?'Перехід':mode?'Глобус · карта':'Карта';by('map-paint').textContent=(performance.now()-t).toFixed(1)+' мс';message.hidden=true;if(animation)schedule();else if(needsRefine&&!fingers.size)refineLater();
 }
 async function load(){if(land||loading)return;if(!ctx||typeof Path2D==='undefined'){message.textContent='Canvas недоступний';return;}loading=true;view.disabled=true;message.hidden=false;message.textContent='Завантаження карти…';try{const response=await fetch('./land.json?v=0.0.8');if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(typeof data.path!=='string'||!data.path.length)throw Error('Invalid map');land=new Path2D(data.path);view.disabled=false;schedule();}catch(e){message.textContent='Не вдалося завантажити карту. Відкрий гру повторно.';}finally{loading=false;}}
