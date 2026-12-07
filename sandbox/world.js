@@ -177,16 +177,30 @@ const terrainLayers={relief:true,forest:true,rivers:true,grid:false,borders:true
 const ridges=[[23.2,42.15,0.65,0.40,0.95],[23.55,42.0,.43,.32,1],[24.35,41.75,.85,.37,.85],[25.3,41.72,.66,.28,.62],[24.0,42.8,.65,.16,.75],[25.0,42.8,.8,.19,.68],[26.1,42.8,.63,.17,.48],[22.75,43.25,.25,.48,.65],[27.2,42.05,.48,.26,.45]];
 const rivers=[[[22.67,44.22],[23.0,43.98],[23.65,43.77],[24.2,43.72],[24.85,43.71],[25.5,43.65],[26.0,43.99],[26.65,44.05],[27.27,44.12]],[[23.3,42.15],[23.45,42.65],[23.5,42.94],[23.83,43.2],[24.1,43.6],[24.4,43.72]],[[23.65,42.15],[24.05,42.18],[24.75,42.13],[25.3,42.08],[25.65,42.0],[26.15,41.76]],[[23.2,42.55],[23.05,42.25],[23.1,41.92],[23.35,41.4]],[[23.65,42.08],[23.65,41.75],[23.85,41.43]],[[25.4,42.65],[26.0,42.52],[26.45,42.48],[26.58,42.0],[26.55,41.7]],[[25.0,42.95],[25.3,43.2],[25.55,43.55],[25.65,43.62]]];
 let terrainCache=null;
+
 function buildTerrain(bg){
- const a=document.createElement('canvas');a.width=960;a.height=480;const k=a.getContext('2d');const left=22,top=44.5,spanX=7,spanY=3.5;
- const paths=new Path2D();for(const poly of bg.polygons)for(const ring of poly.rings){for(let i=0;i<ring.length;i+=2){const x=(ring[i]-180-left)/spanX*a.width,y=(top-(90-ring[i+1]))/spanY*a.height;if(i===0)paths.moveTo(x,y);else paths.lineTo(x,y);}paths.closePath();}
- const noise=(x,y)=>Math.sin(x*17+y*11)*.45+Math.sin(x*41-y*29)*.25+Math.sin(x*79+y*65)*.12;
- const height=(x,y)=>{let v=0;for(const [cx,cy,rx,ry,z] of ridges)v+=z*Math.exp(-(((x-cx)/rx)**2+((y-cy)/ry)**2));return Math.max(0,Math.min(1,v+noise(x,y)*.12));};
- function raster(f){const b=document.createElement('canvas');b.width=a.width;b.height=a.height;const q=b.getContext('2d'),im=q.createImageData(b.width,b.height);for(let y=0;y<b.height;y++)for(let x=0;x<b.width;x++){const lon=left+x/b.width*spanX,lat=top-y/b.height*spanY;const e=height(lon,lat),shade=(height(lon+.018,lat-.018)-e)*95;const rgba=f(lon,lat,e,shade);im.data.set(rgba,(y*b.width+x)*4);}q.putImageData(im,0,0);q.globalCompositeOperation='destination-in';q.fillStyle='#fff';q.fill(paths,'evenodd');return b;}
- const relief=raster((x,y,e,shade)=>[Math.round(143+55*e+shade),Math.round(160-26*e+shade),Math.round(119-17*e+shade),255]);
- const forest=raster((x,y,e,shade)=>{const n=noise(x,y);const f=Math.max(0,Math.min(1,(e-.18)*2+n*.65));return [39+shade*.3,83+shade*.3,57+shade*.3,Math.round(f*160)];});
- k.save();k.clip(paths,'evenodd');k.strokeStyle='#4b91b6';k.lineWidth=1.5;k.lineJoin='round';k.lineCap='round';for(const line of rivers){k.beginPath();line.forEach(([lon,lat],i)=>{const x=(lon-left)/spanX*a.width,y=(top-lat)/spanY*a.height;i?k.lineTo(x,y):k.moveTo(x,y);});k.stroke();}k.restore();
- return {relief,forest,rivers:a,left,top,spanX,spanY,bg};
+ const W=1400,H=700,left=22,top=44.5,spanX=7,spanY=3.5;
+ const make=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;return c;};
+ const paths=new Path2D();for(const poly of bg.polygons)for(const ring of poly.rings){for(let i=0;i<ring.length;i+=2){const x=(ring[i]-180-left)/spanX*W,y=(top-(90-ring[i+1]))/spanY*H;i?paths.lineTo(x,y):paths.moveTo(x,y);}paths.closePath();}
+ const mask=make(),mc=mask.getContext('2d');mc.fillStyle='#fff';mc.fill(paths,'evenodd');const coverage=mc.getImageData(0,0,W,H).data;
+ const hash=(x,y)=>{let n=Math.imul(x,374761393)+Math.imul(y,668265263)|0;n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967295;};
+ const noise=(x,y)=>{const a=Math.floor(x),b=Math.floor(y),u=x-a,v=y-b,fx=u*u*(3-2*u),fy=v*v*(3-2*v);return lerp(lerp(hash(a,b),hash(a+1,b),fx),lerp(hash(a,b+1),hash(a+1,b+1),fx),fy);};
+ const fb=(x,y)=>.52*noise(x,y)+.26*noise(x*2.1+17,y*2.1)+.14*noise(x*4.3,y*4.3+31)+.08*noise(x*8.7,y*8.7);
+ const elev=new Float32Array(W*H),woods=new Float32Array(W*H);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,lon=left+x/W*spanX,lat=top-y/H*spanY;let m=0;for(const [a,b,rx,ry,z] of ridges){const dx=(lon-a)/rx,dy=(lat-b)/ry;m+=z*Math.exp(-(dx*dx+dy*dy));}
+ const f=fb(lon*8,lat*8),ridge=1-Math.abs(2*fb(lon*15+30,lat*15)-1);elev[i]=clamp(.05+m*(.35+.44*f+.23*ridge)+.12*f,0,1.3);woods[i]=fb(lon*12+82,lat*12+9);}
+ const relief=make(),forest=make(),water=make(),rc=relief.getContext('2d'),fc=forest.getContext('2d'),wc=water.getContext('2d'),ri=rc.createImageData(W,H),fi=fc.createImageData(W,H);
+ const palette=[[0,[166,178,126]],[.25,[148,162,112]],[.5,[150,145,112]],[.8,[143,130,113]],[1.05,[182,177,163]],[1.3,[219,218,204]]];
+ function color(e){let j=1;while(j<palette.length-1&&e>palette[j][0])j++;const a=palette[j-1],b=palette[j],t=clamp((e-a[0])/(b[0]-a[0]),0,1);return a[1].map((v,k)=>lerp(v,b[1][k],t));}
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,k=i*4,alpha=coverage[k+3];if(!alpha)continue;const e=elev[i],dx=elev[y*W+Math.min(W-1,x+1)]-elev[y*W+Math.max(0,x-1)],dy=elev[Math.min(H-1,y+1)*W+x]-elev[Math.max(0,y-1)*W+x];const nx=-dx*26,ny=-dy*26,norm=Math.hypot(nx,ny,1),light=(nx*-.48+ny*-.58+.66)/norm,shade=clamp((light-.66)*92,-57,37),grain=(hash(x,y)-.5)*9;const rgb=color(e);
+ for(let j=0;j<3;j++)ri.data[k+j]=rgb[j]+shade+grain;ri.data[k+3]=alpha;
+ const density=clamp((woods[i]-.43)*3.1+(e-.2)*.7,0,1)*(1-smooth(.83,1.13,e));const canopy=hash(Math.floor(x/3),Math.floor(y/3)),speck=hash(x+101,y+79),forestShade=shade*.48+(canopy-.5)*27+(speck-.5)*12;
+ fi.data[k]=47+forestShade;fi.data[k+1]=81+forestShade;fi.data[k+2]=48+forestShade;fi.data[k+3]=Math.round(alpha*density*.88);
+ }
+ rc.putImageData(ri,0,0);fc.putImageData(fi,0,0);
+ wc.save();wc.clip(paths,'evenodd');wc.lineJoin='round';wc.lineCap='round';
+ for(let j=0;j<rivers.length;j++){const line=rivers[j],pts=line.map(([lon,lat])=>[(lon-left)/spanX*W,(top-lat)/spanY*H]);wc.beginPath();wc.moveTo(...pts[0]);for(let i=1;i<pts.length-1;i++){const p=pts[i],n=pts[i+1];wc.quadraticCurveTo(p[0],p[1],(p[0]+n[0])/2,(p[1]+n[1])/2);}wc.lineTo(...pts[pts.length-1]);const w=j===0?3.5:j===2?2.4:1.55;wc.strokeStyle='rgba(215,230,218,.65)';wc.lineWidth=w+1.6;wc.stroke();wc.strokeStyle=j===0?'#4b91b0':'#527f98';wc.lineWidth=w;wc.stroke();}
+ wc.restore();return {relief,forest,rivers:water,left,top,spanX,spanY,bg};
 }
 function terrainDraw(){if(!sandbox||!detail)return;const bg=detail.countries.find(r=>r.id==='BGR');if(!bg)return;if(!terrainCache)terrainCache=buildTerrain(bg);const t=terrainCache,{s,cx,cy}=mapTransform(),x=cx+(t.left+180)*s,y=cy+(90-t.top)*s;ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);for(const name of ['relief','forest','rivers'])if(terrainLayers[name])ctx.drawImage(t[name],x,y,t.spanX*s,t.spanY*s);const p=new Path2D();for(const poly of bg.polygons)for(const ring of poly.rings){for(let i=0;i<ring.length;i+=2){const a=cx+ring[i]*s,b=cy+ring[i+1]*s;i?p.lineTo(a,b):p.moveTo(a,b);}p.closePath();}if(terrainLayers.grid){ctx.save();ctx.clip(p,'evenodd');ctx.strokeStyle='rgba(235,240,215,.3)';ctx.lineWidth=.6;const step=.1*s;ctx.beginPath();for(let i=x;i<x+t.spanX*s;i+=step){ctx.moveTo(i,y);ctx.lineTo(i,y+t.spanY*s);}for(let j=y;j<y+t.spanY*s;j+=step){ctx.moveTo(x,j);ctx.lineTo(x+t.spanX*s,j);}ctx.stroke();ctx.restore();}if(terrainLayers.borders){ctx.strokeStyle='#304d42';ctx.lineWidth=1.2;ctx.stroke(p);}ctx.restore();}
 document.querySelectorAll('[data-terrain]').forEach(el=>el.addEventListener('change',()=>{terrainLayers[el.dataset.terrain]=el.checked;schedule();}));
