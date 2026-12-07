@@ -15,6 +15,7 @@ function scaleBar(w,s,lat){const kmPerPx=111.195*Math.cos(lat*Math.PI/180)/s,tar
 function detailVisible(z,g){return z>=12&&g<=.0001;}
 function bboxVisible(b,s,cx,cy,w,h){return cx+b[2]*s>=-2&&cx+b[0]*s<=w+2&&cy+b[3]*s>=-2&&cy+b[1]*s<=h+2;}
 function politicalVisible(z,g){return z>=3&&g<=.0001;}
+function labelStyle(z,area){const min=labelZoom(area),end=clamp(35*Math.sqrt(Math.max(1000,area)/100000),22,64),fadeStart=end*.68;return {size:clamp(10+5.8*Math.log2(Math.max(1,z/min)),10,24),alpha:1-smooth(fadeStart,end,z)};}
 function labelZoom(area){return area>=1000000?3:area>=250000?3.5:area>=70000?4.5:area>=20000?6:8;}
 function intersects(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 function pointInRing(x,y,r){let inside=false;for(let i=0,j=r.length-2;i<r.length;j=i,i+=2){const ax=r[i],ay=r[i+1],bx=r[j],by=r[j+1];if((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)inside=!inside;}return inside;}
@@ -114,7 +115,7 @@ function drawPolitical(){
  ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
  ctx.beginPath();ctx.rect(0,Math.max(0,cy),w,Math.max(0,Math.min(h,cy+180*s)-Math.max(0,cy)));ctx.clip();
  ctx.lineJoin='round';ctx.lineCap='round';ctx.strokeStyle='rgba(28,48,44,.68)';
- if(useDetail()){drawDetail(detail.borders,s,cx,cy,false);}else for(const i of visibleCopies(cx,s,w)){ctx.save();ctx.translate(cx+i*360*s,cy);ctx.scale(s,s);ctx.lineWidth=.72/s;ctx.stroke(political.path);ctx.restore();}
+ if(terrainLayers.borders&&useDetail()){drawDetail(detail.borders,s,cx,cy,false);}else if(terrainLayers.borders)for(const i of visibleCopies(cx,s,w)){ctx.save();ctx.translate(cx+i*360*s,cy);ctx.scale(s,s);ctx.lineWidth=.72/s;ctx.stroke(political.path);ctx.restore();}
  ctx.font='400 10px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#203a34';ctx.strokeStyle='rgba(174,194,177,.85)';ctx.lineWidth=2;const used=[];
  const blocks=[{x:w-68,y:Math.max(0,h-260),w:68,h:260},{x:0,y:0,w,h:25},{x:0,y:h-25,w:190,h:25}];
  const labels=political.labels.filter(p=>c.z>=labelZoom(p.area));
@@ -122,12 +123,12 @@ function drawPolitical(){
  if(c.z>=6)labels.sort((a,b)=>a.area-b.area);
  for(const p of labels){
   const x0=cx+p.x*s,y0=cy+p.y*s;if(y0<0||y0>h)continue;
-  const tw=ctx.measureText(p.name).width;
+  const style=labelStyle(c.z,p.area);if(style.alpha<=.025)continue;ctx.globalAlpha=style.alpha;ctx.font='500 '+style.size.toFixed(2)+'px system-ui, sans-serif';ctx.lineWidth=Math.max(2,style.size*.15);const tw=ctx.measureText(p.name).width,th=style.size+5;
   for(let i=-1;i<=1;i++){const anchor=x0+i*360*s;if(anchor<0||anchor>w)continue;
-   for(const [dx,dy] of labelOffsets(c.z)){const x=anchor+dx,y=y0+dy,box={x:x-tw/2-3,y:y-7,w:tw+6,h:14,id:p.code};
+   for(const [ox,oy] of labelOffsets(c.z)){const dx=ox*style.size/10,dy=oy*style.size/10,x=anchor+dx,y=y0+dy,box={x:x-tw/2-3,y:y-th/2,w:tw+6,h:th,id:p.code};
     if(box.x<3||box.x+box.w>w-3||box.y<3||box.y+box.h>h-3||used.some(b=>intersects(b,box))||blocks.some(b=>intersects(b,box)))continue;
     if(dx||dy){ctx.save();ctx.strokeStyle='rgba(36,59,53,.65)';ctx.lineWidth=.65;ctx.beginPath();ctx.moveTo(anchor,y0);ctx.lineTo(x,y);ctx.stroke();ctx.restore();}
-    ctx.strokeText(p.name,x,y);ctx.fillText(p.name,x,y);used.push(box);labelHits.push(box);break;
+    ctx.strokeText(p.name,x,y);ctx.fillText(p.name,x,y);used.push(box);if(style.alpha>.2)labelHits.push(box);break;
    }
   }
  }
@@ -148,7 +149,7 @@ function refineLater(){clearRefine();if(active&&!document.hidden&&needsRefine&&!
 function draw(now){
  raf=0;if(!active||!ctx||!w||!h||!land)return;const t=performance.now();
  if(animation){const p=clamp((now-animation.start)/animation.duration,0,1),e=smooth(0,1,p);weight=lerp(animation.from,animation.to,e);c.z=lerp(animation.zoomFrom,animation.zoomTo,e);if(p===1){animation=null;c=limitCamera(c,w,h,mode?1:0);}}
- const g=currentG();if(!politicalVisible(c.z,g)){labelHits=[];if(selectedCountry)closeCountry();}const moving=Boolean(animation||fingers.size||performance.now()<motionUntil);if(g>.0001&&texture){globeDraw(g,moving);needsRefine=moving;}else{if(detailVisible(c.z,g)&&!detail)loadDetail();flatDraw();if(politicalVisible(c.z,g))drawPolitical();needsRefine=false;clearRefine();}
+ const g=currentG();if(!politicalVisible(c.z,g)){labelHits=[];if(selectedCountry)closeCountry();}const moving=Boolean(animation||fingers.size||performance.now()<motionUntil);if(g>.0001&&texture){globeDraw(g,moving);needsRefine=moving;}else{if(detailVisible(c.z,g)&&!detail)loadDetail();flatDraw();terrainDraw();drawOblasts();if(politicalVisible(c.z,g))drawPolitical();needsRefine=false;clearRefine();}
  const ruler=by('map-scale');const bar=g<=.0001?scaleBar(w,fit(w,h)*c.z,flatLat(c.lat,fit(w,h)*c.z,h)):null;ruler.hidden=!bar;if(bar){by('map-scale-line').style.width=bar.px+'px';by('map-scale-text').textContent=bar.km>=1?bar.km+' км':Math.round(bar.km*1000)+' м';}by('map-plus').disabled=c.z>=MAX_ZOOM-1e-6;by('map-minus').disabled=c.z<=1+1e-6;by('map-zoom').textContent=c.z.toFixed(1)+'×';by('map-mode').textContent=g>.96?'Глобус':g>.0001?'Перехід':mode?'Глобус · карта':'Карта';const ms=performance.now()-t;by('map-paint').textContent=ms.toFixed(1)+' мс';mon?.record(ms,{bytes:canvas.width*canvas.height*4+(texture?.data.byteLength||0)+(buffer?buffer.image.data.byteLength+buffer.canvas.width*buffer.canvas.height*4:0),canvas:canvas.width+'×'+canvas.height,mode:by('map-mode').textContent+' · '+c.z.toFixed(1)+'×'+(useDetail()?' · 1:50m':' · 1:110m'),labels:labelHits.length,countries:political?.countries.length||0});message.hidden=true;if(animation)schedule();else if(needsRefine&&!fingers.size)refineLater();
 }
 async function load(){if(land||loading)return;if(!ctx||typeof Path2D==='undefined'){mon?.status('Карта суші','Помилка','Canvas недоступний');message.textContent='Canvas недоступний';return;}loading=true;mon?.status('Карта суші','Завантаження');const started=performance.now();view.disabled=true;message.hidden=false;message.textContent='Завантаження карти…';try{const response=await fetch('./land.json?v=0.0.8');if(!response.ok)throw Error('HTTP '+response.status);const raw=await response.text(),data=JSON.parse(raw);if(typeof data.path!=='string'||!data.path.length)throw Error('Invalid map');land=new Path2D(data.path);mon?.status('Карта суші','Готово',Math.round(new Blob([raw]).size/1024)+' КіБ · '+Math.round(performance.now()-started)+' мс');view.disabled=false;schedule();}catch(e){mon?.status('Карта суші','Помилка',e.message);message.textContent='Не вдалося завантажити карту. Відкрий гру повторно.';}finally{loading=false;}}
@@ -171,6 +172,49 @@ for(const e of ['pointerup','pointercancel','lostpointercapture'])field.addEvent
 field.addEventListener('wheel',e=>{if(!w)return;e.preventDefault();motion();const p=point(e);zoom(p,p,Math.exp(-e.deltaY*.0015));},{passive:false});
 function center(f){motion();const p={x:w/2,y:h/2};zoom(p,p,f);}
 by('country-close').onclick=closeCountry;document.querySelectorAll('[data-hud]').forEach(b=>b.addEventListener('click',closeCountry));view.onclick=toggle;by('map-plus').onclick=()=>center(1.6);by('map-minus').onclick=()=>center(1/1.6);by('map-reset').onclick=reset;
+
+
+const terrainLayers={relief:true,forest:true,rivers:true,grid:false,borders:true,oblasts:true};
+
+
+const REGIONS={BGR:{name:'Болгарія',lon:25.3,lat:42.7,z:48,left:22,top:44.5,spanX:7,spanY:3.5},UKR:{name:'Україна',lon:31.2,lat:49.0,z:19,left:21.5,top:52.6,spanX:19,spanY:8.5}};const regionalCache=new Map(),regionalPending=new Set(),regionalRetry=new Map(),regionalStatus=new Map();let oblasts=null,oblastLoading=false,oblastFailed=false;
+function geoCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
+function loadGeoImage(url){return new Promise((resolve,reject)=>{const img=new Image();img.crossOrigin='anonymous';const timer=setTimeout(()=>{img.onload=null;img.onerror=null;reject(Error('Timeout'));},25000);img.onload=()=>{clearTimeout(timer);resolve(img);};img.onerror=()=>{clearTimeout(timer);reject(Error('Image unavailable'));};img.src=url;});}
+async function buildRealTerrain(bg,regionId){
+ const bounds=REGIONS[regionId],{left,top,spanX,spanY}=bounds,W=regionId==='UKR'?1600:1400,H=regionId==='UKR'?716:700;
+ const out={...bounds,bg,relief:geoCanvas(W,H),forest:geoCanvas(W,H),rivers:geoCanvas(W,H)};
+ const mask=new Path2D();for(const poly of bg.polygons)for(const ring of poly.rings){for(let i=0;i<ring.length;i+=2){const x=(ring[i]-180-left)/spanX*W,y=(top-(90-ring[i+1]))/spanY*H;i?mask.lineTo(x,y):mask.moveTo(x,y);}mask.closePath();}
+ const clip=c=>{const k=c.getContext('2d');const m=geoCanvas(W,H),q=m.getContext('2d');q.fillStyle='#fff';q.fill(mask,'evenodd');k.globalCompositeOperation='destination-in';k.drawImage(m,0,0);k.globalCompositeOperation='source-over';};
+ async function elevation(){
+  const z=regionId==='UKR'?7:8,N=2**z*256,px=lon=>(lon+180)/360*N,py=lat=>(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*N;
+  const x0=Math.floor(px(left)/256),x1=Math.floor(px(left+spanX)/256),y0=Math.floor(py(top)/256),y1=Math.floor(py(top-spanY)/256),mosaic=geoCanvas((x1-x0+1)*256,(y1-y0+1)*256),k=mosaic.getContext('2d',{willReadFrequently:true});
+  const jobs=[];for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)jobs.push([x,y]);
+  for(let i=0;i<jobs.length;i+=6)await Promise.all(jobs.slice(i,i+6).map(async ([x,y])=>{const img=await loadGeoImage('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+z+'/'+x+'/'+y+'.png');k.drawImage(img,(x-x0)*256,(y-y0)*256);}));
+  const mw=mosaic.width,mh=mosaic.height,raw=k.getImageData(0,0,mw,mh).data,dem=new Float32Array(W*H);
+  const h=(x,y)=>{const i=(Math.max(0,Math.min(mh-1,y))*mw+Math.max(0,Math.min(mw-1,x)))*4;return raw[i]*256+raw[i+1]+raw[i+2]/256-32768;};
+  for(let y=0;y<H;y++){const v=py(top-y/H*spanY)-y0*256-.5,b=Math.floor(v),t=v-b;for(let x=0;x<W;x++){const u=px(left+x/W*spanX)-x0*256-.5,a=Math.floor(u),f=u-a;dem[y*W+x]=lerp(lerp(h(a,b),h(a+1,b),f),lerp(h(a,b+1),h(a+1,b+1),f),t);}}
+  const c=out.relief.getContext('2d'),im=c.createImageData(W,H),palette=[[0,[166,182,133]],[200,[151,171,119]],[600,[146,157,113]],[1200,[154,145,116]],[2000,[150,139,125]],[2600,[189,184,169]],[3000,[222,220,210]]];
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,e=dem[i],dx=(dem[y*W+Math.min(W-1,x+1)]-dem[y*W+Math.max(0,x-1)])/(2*spanX/W*111195*Math.cos((top-y/H*spanY)*Math.PI/180)),dy=(dem[Math.min(H-1,y+1)*W+x]-dem[Math.max(0,y-1)*W+x])/(2*spanY/H*111195);const nx=-dx*2.6,ny=-dy*2.6,light=(nx*-.5+ny*-.5+.707)/Math.hypot(nx,ny,1),shade=(light-.707)*95;let j=1;while(j<palette.length-1&&e>palette[j][0])j++;const a=palette[j-1],b=palette[j],t=clamp((e-a[0])/(b[0]-a[0]),0,1);for(let n=0;n<3;n++)im.data[i*4+n]=lerp(a[1][n],b[1][n],t)+shade;im.data[i*4+3]=255;}
+  c.putImageData(im,0,0);clip(out.relief);out.dem=dem;
+ }
+ async function cover(){
+  const url='https://services.terrascope.be/wms/v2?'+new URLSearchParams({SERVICE:'WMS',VERSION:'1.1.1',REQUEST:'GetMap',LAYERS:'esa-worldcover-map-10m-2021-v2_map',STYLES:'',SRS:'EPSG:4326',BBOX:[left,top-spanY,left+spanX,top].join(','),WIDTH:String(W),HEIGHT:String(H),FORMAT:'image/png',TRANSPARENT:'TRUE'});
+  const img=await loadGeoImage(url),c=out.forest.getContext('2d',{willReadFrequently:true});c.drawImage(img,0,0,W,H);const im=c.getImageData(0,0,W,H),water=out.rivers.getContext('2d'),wi=water.createImageData(W,H);
+  for(let i=0;i<im.data.length;i+=4){const r=im.data[i],g=im.data[i+1],b=im.data[i+2],a=im.data[i+3];const tree=a>0&&r<40&&g>35&&g<130&&b<40,wet=a>0&&r<40&&g>45&&g<125&&b>140;if(wet){wi.data[i]=69;wi.data[i+1]=130;wi.data[i+2]=166;wi.data[i+3]=235;}const grain=((Math.imul(i,2654435761)>>>24)/255-.5)*12;im.data[i]=49+grain;im.data[i+1]=91+grain;im.data[i+2]=55+grain;im.data[i+3]=tree?175:0;}
+  c.putImageData(im,0,0);water.putImageData(wi,0,0);clip(out.forest);clip(out.rivers);
+ }
+ async function riverVectors(){const response=await fetch('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_rivers_lake_centerlines.geojson');if(!response.ok)throw Error('River HTTP '+response.status);const data=await response.json(),c=out.rivers.getContext('2d');c.save();c.clip(mask,'evenodd');c.strokeStyle='#4b91b6';c.lineJoin='round';c.lineCap='round';for(const f of data.features){const g=f.geometry;if(!g)continue;const lines=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[];for(const line of lines){if(!line.some(([x,y])=>x>=left-1&&x<=left+spanX+1&&y>=top-spanY-1&&y<=top+1))continue;c.beginPath();line.forEach(([lon,lat],i)=>{const x=(lon-left)/spanX*W,y=(top-lat)/spanY*H;i?c.lineTo(x,y):c.moveTo(x,y);});c.lineWidth=1.6;c.stroke();}}c.restore();}
+ const results=await Promise.allSettled([elevation(),cover()]);const riverResult=await Promise.allSettled([riverVectors()]);out.results=[...results,...riverResult];return out;
+}
+function regionVisible(id){const b=REGIONS[id],{s,cx,cy}=mapTransform();return bboxVisible([b.left+180,90-b.top,b.left+180+b.spanX,90-b.top+b.spanY],s,cx,cy,w,h);}
+function requestTerrain(bg,id){if(regionalPending.has(id)||performance.now()<(regionalRetry.get(id)||0))return;regionalPending.add(id);regionalStatus.set(id,'Завантаження');updateTerrainStatus();buildRealTerrain(bg,id).then(t=>{regionalCache.set(id,t);const names=['висоти','ліси / водойми','річки'],ok=names.filter((_,i)=>t.results[i].status==='fulfilled'),bad=names.filter((_,i)=>t.results[i].status==='rejected');regionalStatus.set(id,bad.length?'Частково: '+(ok.join(', ')||'немає даних'):'Готово');mon?.status('Географія · '+REGIONS[id].name,bad.length?'Частково':'Готово',ok.join(', '));updateTerrainStatus();schedule();}).catch(e=>{regionalRetry.set(id,performance.now()+15000);regionalStatus.set(id,'Помилка');updateTerrainStatus();}).finally(()=>regionalPending.delete(id));}
+function updateTerrainStatus(){by('terrain-source-status').textContent=Object.keys(REGIONS).map(id=>REGIONS[id].name+': '+(regionalStatus.get(id)||'очікує')).join(' · ');}
+async function loadOblasts(){if(oblasts||oblastLoading||oblastFailed)return;oblastLoading=true;try{const r=await fetch('https://www.geoboundaries.org/api/current/gbOpen/UKR/ADM1/');if(!r.ok)throw Error('ADM1 metadata');const m=await r.json();const g=await fetch(m.simplifiedGeometryGeoJSON||m.gjDownloadURL);if(!g.ok)throw Error('ADM1 GeoJSON');const data=await g.json();if(!Array.isArray(data.features)||data.features.length<24)throw Error('Incomplete ADM1');oblasts=data.features.map(f=>{const p=new Path2D(),polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.type==='MultiPolygon'?f.geometry.coordinates:[];for(const poly of polys)for(const ring of poly){ring.forEach(([lon,lat],i)=>i?p.lineTo(lon+180,90-lat):p.moveTo(lon+180,90-lat));p.closePath();}return {path:p,name:f.properties.shapeName};});by('oblast-status').textContent='Адміністративні одиниці: '+oblasts.length; schedule();}catch(e){oblastFailed=true;by('oblast-status').textContent='Межі областей недоступні';}finally{oblastLoading=false;}}
+function drawOblasts(){if(c.z<12||!regionVisible('UKR')||!terrainLayers.oblasts)return;if(!oblasts){loadOblasts();return;}const {s,cx,cy}=mapTransform();ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.translate(cx,cy);ctx.scale(s,s);ctx.strokeStyle='rgba(48,58,50,.78)';ctx.lineWidth=1/s;for(const p of oblasts)ctx.stroke(p.path);ctx.restore();}
+function terrainDraw(){if(c.z<12||!detail)return;for(const id of Object.keys(REGIONS)){if(!regionVisible(id))continue;const bg=detail.countries.find(r=>r.id===id);if(!bg)continue;if(!regionalCache.has(id)){if(terrainLayers.relief||terrainLayers.forest||terrainLayers.rivers)requestTerrain(bg,id);continue;}drawRegionTerrain(bg,regionalCache.get(id));}}
+function drawRegionTerrain(bg,t){const {s,cx,cy}=mapTransform(),x=cx+(t.left+180)*s,y=cy+(90-t.top)*s;ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);for(const name of ['relief','forest','rivers'])if(terrainLayers[name])ctx.drawImage(t[name],x,y,t.spanX*s,t.spanY*s);const p=new Path2D();for(const poly of bg.polygons)for(const ring of poly.rings){for(let i=0;i<ring.length;i+=2){const a=cx+ring[i]*s,b=cy+ring[i+1]*s;i?p.lineTo(a,b):p.moveTo(a,b);}p.closePath();}if(terrainLayers.grid){ctx.save();ctx.clip(p,'evenodd');ctx.strokeStyle='rgba(235,240,215,.3)';ctx.lineWidth=.6;const step=.1*s;ctx.beginPath();for(let i=x;i<x+t.spanX*s;i+=step){ctx.moveTo(i,y);ctx.lineTo(i,y+t.spanY*s);}for(let j=y;j<y+t.spanY*s;j+=step){ctx.moveTo(x,j);ctx.lineTo(x+t.spanX*s,j);}ctx.stroke();ctx.restore();}if(terrainLayers.borders){ctx.strokeStyle='#304d42';ctx.lineWidth=1.2;ctx.stroke(p);}ctx.restore();}
+document.querySelectorAll('[data-terrain]').forEach(el=>el.addEventListener('change',()=>{terrainLayers[el.dataset.terrain]=el.checked;schedule();}));
+
 window.addEventListener('game:screen',e=>activate(e.detail));window.addEventListener('resize',size);if(window.ResizeObserver)new ResizeObserver(size).observe(field);
 document.addEventListener('visibilitychange',()=>{fingers.clear();clearRefine();if(document.hidden){if(raf){cancelAnimationFrame(raf);raf=0;}}else if(active){size();schedule();}});
 })();
