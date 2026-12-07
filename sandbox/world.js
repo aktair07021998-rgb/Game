@@ -159,7 +159,7 @@ function toggle(){
  if(reduced.matches){weight=mode?1:0;c.z=zoomTo;animation=null;c=limitCamera(c,w,h,weight);}else animation={from:weight,to:mode?1:0,zoomFrom:c.z,zoomTo,start:performance.now(),duration:380};schedule();
 }
 function stopAnimation(){if(animation){weight=animation.to;animation=null;}}
-function activate(id){active=id==='new';tap=null;if(!active)closeCountry();fingers.clear();clearRefine();motionUntil=0;if(active){size();load();schedule();}else if(raf){cancelAnimationFrame(raf);raf=0;}}
+function activate(id){active=id==='new';tap=null;if(!active)closeCountry();fingers.clear();clearRefine();motionUntil=0;if(active){size();load();if(!sandbox&&new URLSearchParams(location.search).get('region')==='UKR')toggleSandbox();schedule();}else if(raf){cancelAnimationFrame(raf);raf=0;}}
 function point(e){const r=field.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}
 function middle(a,b){return {x:(a.x+b.x)/2,y:(a.y+b.y)/2};}
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
@@ -176,7 +176,7 @@ by('country-close').onclick=closeCountry;document.querySelectorAll('[data-hud]')
 const terrainLayers={relief:true,forest:true,rivers:true,grid:false,borders:true,oblasts:true};
 
 let terrainCache=null, terrainLoading=false, terrainRetry=0;
-const REGIONS={BGR:{name:'Болгарія',lon:25.3,lat:42.7,z:48,left:22,top:44.5,spanX:7,spanY:3.5},UKR:{name:'Україна',lon:31.2,lat:49.0,z:19,left:21.5,top:52.6,spanX:19,spanY:8.5}};let region='BGR';const regionalCache=new Map(),regionalPending=new Set();let oblasts=null,oblastLoading=false,oblastFailed=false;
+const REGIONS={BGR:{name:'Болгарія',lon:25.3,lat:42.7,z:48,left:22,top:44.5,spanX:7,spanY:3.5},UKR:{name:'Україна',lon:31.2,lat:49.0,z:19,left:21.5,top:52.6,spanX:19,spanY:8.5}};let region=new URLSearchParams(location.search).get('region')==='UKR'?'UKR':'BGR';const regionalCache=new Map(),regionalPending=new Set();let oblasts=null,oblastLoading=false,oblastFailed=false;
 function geoCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
 function loadGeoImage(url){return new Promise((resolve,reject)=>{const img=new Image();img.crossOrigin='anonymous';const timer=setTimeout(()=>{img.onload=null;img.onerror=null;reject(Error('Timeout'));},25000);img.onload=()=>{clearTimeout(timer);resolve(img);};img.onerror=()=>{clearTimeout(timer);reject(Error('Image unavailable'));};img.src=url;});}
 async function buildRealTerrain(bg,regionId){
@@ -220,7 +220,7 @@ let lastUnitTick=0;
 function sandboxTick(now){if(!sandbox||!target){lastUnitTick=0;return;}const dt=lastUnitTick?Math.min(.1,(now-lastUnitTick)/1000):0;lastUnitTick=now;const dx=target.x-unit.x,dy=target.y-unit.y,dist=Math.hypot(dx,dy),step=.01*dt;if(dist<=step){unit={...target};target=null;lastUnitTick=0;sandboxStatus('UNIT 001 · прибув');}else if(dist){unit.x+=dx/dist*step;unit.y+=dy/dist*step;}}
 function toggleSandbox(){sandbox=!sandbox;target=null;chosen=false;lastUnitTick=0;by('sandbox-status').hidden=!sandbox;by('terrain-controls').hidden=!sandbox;by('sandbox-toggle').textContent=sandbox?'Вийти з тесту':'Sandbox';if(sandbox){stopAnimation();mode=false;weight=0;view.disabled=true;closeCountry();setRegion(region);}else{view.disabled=false;reset();}schedule();}
 function setRegion(id){if(!REGIONS[id])return;region=id;const r=REGIONS[id];target=null;chosen=false;lastUnitTick=0;c={z:r.z,lon:r.lon,lat:r.lat};unit={x:r.lon+180,y:90-r.lat};by('oblast-status').hidden=id!=='UKR';by('terrain-source-status').textContent=regionalCache.has(id)?'Кешовані геодані':'Очікування геоданих';loadDetail();if(id==='UKR')loadOblasts();sandboxStatus(r.name+' · натисніть UNIT 001');schedule();}
-by('sandbox-region').onchange=e=>setRegion(e.target.value);
+by('sandbox-region').value=region;by('sandbox-region').onchange=e=>setRegion(e.target.value);by('sandbox-ukraine').onclick=()=>{by('sandbox-region').value='UKR';if(!sandbox){region='UKR';toggleSandbox();}else setRegion('UKR');};
 by('sandbox-toggle').onclick=toggleSandbox;
 
 window.addEventListener('game:screen',e=>activate(e.detail));window.addEventListener('resize',size);if(window.ResizeObserver)new ResizeObserver(size).observe(field);
