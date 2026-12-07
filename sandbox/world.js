@@ -15,6 +15,7 @@ function scaleBar(w,s,lat){const kmPerPx=111.195*Math.cos(lat*Math.PI/180)/s,tar
 function detailVisible(z,g){return z>=12&&g<=.0001;}
 function bboxVisible(b,s,cx,cy,w,h){return cx+b[2]*s>=-2&&cx+b[0]*s<=w+2&&cy+b[3]*s>=-2&&cy+b[1]*s<=h+2;}
 function politicalVisible(z,g){return z>=3&&g<=.0001;}
+function labelStyle(z,area){const min=labelZoom(area),end=clamp(35*Math.sqrt(Math.max(1000,area)/100000),22,64),fadeStart=end*.68;return {size:clamp(10+5.8*Math.log2(Math.max(1,z/min)),10,24),alpha:1-smooth(fadeStart,end,z)};}
 function labelZoom(area){return area>=1000000?3:area>=250000?3.5:area>=70000?4.5:area>=20000?6:8;}
 function intersects(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 function pointInRing(x,y,r){let inside=false;for(let i=0,j=r.length-2;i<r.length;j=i,i+=2){const ax=r[i],ay=r[i+1],bx=r[j],by=r[j+1];if((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)inside=!inside;}return inside;}
@@ -122,12 +123,12 @@ function drawPolitical(){
  if(c.z>=6)labels.sort((a,b)=>a.area-b.area);
  for(const p of labels){
   const x0=cx+p.x*s,y0=cy+p.y*s;if(y0<0||y0>h)continue;
-  const tw=ctx.measureText(p.name).width;
+  const style=labelStyle(c.z,p.area);if(style.alpha<=.025)continue;ctx.globalAlpha=style.alpha;ctx.font='500 '+style.size.toFixed(2)+'px system-ui, sans-serif';ctx.lineWidth=Math.max(2,style.size*.15);const tw=ctx.measureText(p.name).width,th=style.size+5;
   for(let i=-1;i<=1;i++){const anchor=x0+i*360*s;if(anchor<0||anchor>w)continue;
-   for(const [dx,dy] of labelOffsets(c.z)){const x=anchor+dx,y=y0+dy,box={x:x-tw/2-3,y:y-7,w:tw+6,h:14,id:p.code};
+   for(const [ox,oy] of labelOffsets(c.z)){const dx=ox*style.size/10,dy=oy*style.size/10,x=anchor+dx,y=y0+dy,box={x:x-tw/2-3,y:y-th/2,w:tw+6,h:th,id:p.code};
     if(box.x<3||box.x+box.w>w-3||box.y<3||box.y+box.h>h-3||used.some(b=>intersects(b,box))||blocks.some(b=>intersects(b,box)))continue;
     if(dx||dy){ctx.save();ctx.strokeStyle='rgba(36,59,53,.65)';ctx.lineWidth=.65;ctx.beginPath();ctx.moveTo(anchor,y0);ctx.lineTo(x,y);ctx.stroke();ctx.restore();}
-    ctx.strokeText(p.name,x,y);ctx.fillText(p.name,x,y);used.push(box);labelHits.push(box);break;
+    ctx.strokeText(p.name,x,y);ctx.fillText(p.name,x,y);used.push(box);if(style.alpha>.2)labelHits.push(box);break;
    }
   }
  }
