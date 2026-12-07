@@ -10,8 +10,13 @@ const radius=(w,h,g)=>lerp(Math.hypot(w,h)*.55,Math.min(w,h)*.43,g);
 function limitCamera(c,w,h,mode){const g=strength(c.z,mode);return {z:clamp(c.z,1,16),lon:wrap(c.lon),lat:clamp(c.lat,lerp(flatLat(-90,fit(w,h)*c.z,h),-85,g),lerp(flatLat(90,fit(w,h)*c.z,h),85,g))};}
 
 function politicalVisible(z,g){return z>=3&&g<=.0001;}
-function labelZoom(area){return area>=1000000?3:area>=250000?4:area>=70000?5.5:area>=20000?8:11;}
+function labelZoom(area){return area>=1000000?3:area>=250000?3.5:area>=70000?4.5:area>=20000?6:8;}
 function intersects(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
+function pointInRing(x,y,r){let inside=false;for(let i=0,j=r.length-2;i<r.length;j=i,i+=2){const ax=r[i],ay=r[i+1],bx=r[j],by=r[j+1];if((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)inside=!inside;}return inside;}
+function pointInPolygon(x,y,p){return pointInRing(x,y,p[0])&&!p.slice(1).some(r=>pointInRing(x,y,r));}
+function prepareCountries(records){return records.map(record=>({...record,polygons:record.polygons.map(rings=>{let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(let i=0;i<rings[0].length;i+=2){minX=Math.min(minX,rings[0][i]);maxX=Math.max(maxX,rings[0][i]);minY=Math.min(minY,rings[0][i+1]);maxY=Math.max(maxY,rings[0][i+1]);}return {rings,minX,minY,maxX,maxY};})}));}
+function findCountry(records,x,y){for(const record of records)for(const p of record.polygons){if(x>=p.minX&&x<=p.maxX&&y>=p.minY&&y<=p.maxY&&pointInPolygon(x,y,p.rings))return record;}return null;}
+function labelOffsets(z){return z>=6?[[0,0],[0,-14],[0,14],[-22,0],[22,0],[-24,-14],[24,-14],[-24,14],[24,14]]:[[0,0],[0,-13],[0,13]];}
 function qualitySize(w,h,dpr,moving){
  const cap=moving?360:800, factor=Math.min(moving?1:dpr,cap/Math.max(w,h));
  return {bw:Math.max(1,Math.round(w*factor)),bh:Math.max(1,Math.round(h*factor))};
@@ -49,7 +54,7 @@ function renderGlobe(out,tw,th,source,sw,sh,w,h,c,g,detail=false){
 }
 const by=id=>document.getElementById(id);
 const field=by('map-field'),canvas=by('world-canvas'),message=by('map-message'),view=by('map-view'),ctx=canvas.getContext('2d',{alpha:false}),fingers=new Map();
-let active=false,loading=false,land=null,w=0,h=0,dpr=1,c={z:1,lon:0,lat:0},raf=0,mode=false,weight=0,animation=null,texture=null,buffer=null,refineTimer=0,motionUntil=0,needsRefine=false,political=null,politicalLoading=false,politicalRetryAt=0;
+let active=false,loading=false,land=null,w=0,h=0,dpr=1,c={z:1,lon:0,lat:0},raf=0,mode=false,weight=0,animation=null,texture=null,buffer=null,refineTimer=0,motionUntil=0,needsRefine=false,political=null,politicalLoading=false,politicalRetryAt=0,labelHits=[],selectedCountry=null,tap=null;
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
 function initTexture(){
  if(texture)return true;
@@ -67,29 +72,36 @@ function flatDraw(){const s=fit(w,h)*c.z,lat=flatLat(c.lat,s,h),cx=w/2-(c.lon+18
 async function loadPolitical(){
  if(political||politicalLoading||performance.now()<politicalRetryAt)return;
  politicalLoading=true;
- try{const response=await fetch('./countries.json?v=0.0.12');if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(typeof data.path!=='string'||!Array.isArray(data.labels))throw Error('Invalid political data');political={path:new Path2D(data.path),labels:data.labels};schedule();}
+ try{const response=await fetch('./countries.json?v=0.0.13');if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(typeof data.path!=='string'||!Array.isArray(data.labels)||!Array.isArray(data.countries))throw Error('Invalid political data');political={path:new Path2D(data.path),labels:data.labels,countries:prepareCountries(data.countries)};schedule();}
  catch(e){politicalRetryAt=performance.now()+5000;console.warn('Political layer:',e);}
  finally{politicalLoading=false;}
 }
+function mapTransform(){const s=fit(w,h)*c.z,lat=flatLat(c.lat,s,h);return {s,cx:w/2-(c.lon+180)*s,cy:h/2-(90-lat)*s};}
+function closeCountry(){selectedCountry=null;by('country-card').hidden=true;}
+function showCountry(id){const p=political?.countries.find(r=>r.id===id);if(!p)return;selectedCountry=p.id;by('country-name').textContent=p.name;by('country-id').textContent=p.id;by('hud-close').click();by('country-card').hidden=false;}
+function selectAt(p){if(!political||!politicalVisible(c.z,currentG()))return;const label=labelHits.find(b=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h);if(label){showCountry(label.id);return;}const {s,cx,cy}=mapTransform(),y=(p.y-cy)/s,x=(((p.x-cx)/s)%360+360)%360;const hit=findCountry(political.countries,x,y);if(hit)showCountry(hit.id);else closeCountry();}
 function drawPolitical(){
+ labelHits=[];
  if(!political){loadPolitical();return;}
- const s=fit(w,h)*c.z,lat=flatLat(c.lat,s,h),cx=w/2-(c.lon+180)*s,cy=h/2-(90-lat)*s;
+ const {s,cx,cy}=mapTransform();
  ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
- ctx.beginPath();ctx.rect(0,Math.max(0,cy),w,Math.min(h,cy+180*s)-Math.max(0,cy));ctx.clip();
+ ctx.beginPath();ctx.rect(0,Math.max(0,cy),w,Math.max(0,Math.min(h,cy+180*s)-Math.max(0,cy)));ctx.clip();
  ctx.lineJoin='round';ctx.lineCap='round';ctx.strokeStyle='rgba(28,48,44,.68)';
  for(let i=-1;i<=1;i++){ctx.save();ctx.translate(cx+i*360*s,cy);ctx.scale(s,s);ctx.lineWidth=.72/s;ctx.stroke(political.path);ctx.restore();}
  ctx.font='400 10px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#203a34';ctx.strokeStyle='rgba(174,194,177,.85)';ctx.lineWidth=2;const used=[];
- for(const p of political.labels){
-  if(c.z<labelZoom(p.area))continue;
-  const x0=cx+p.x*s,y=cy+p.y*s;
-  if(y<16||y>h-16)continue;
+ const blocks=[{x:w-68,y:Math.max(0,h-260),w:68,h:260},{x:0,y:0,w,h:25},{x:0,y:h-25,w:190,h:25}];
+ const labels=political.labels.filter(p=>c.z>=labelZoom(p.area));
+ // Small countries get first placement at regional zoom; the large countries still use free space.
+ if(c.z>=6)labels.sort((a,b)=>a.area-b.area);
+ for(const p of labels){
+  const x0=cx+p.x*s,y0=cy+p.y*s;if(y0<0||y0>h)continue;
   const tw=ctx.measureText(p.name).width;
-  for(let i=-1;i<=1;i++){const x=x0+i*360*s;
-   const box={x:x-tw/2-5,y:y-8,w:tw+10,h:16};
-   if(box.x<5||box.x+box.w>w-5||used.some(b=>intersects(b,box)))continue;
-   if(intersects(box,{x:w-68,y:Math.max(0,h-260),w:68,h:260})||intersects(box,{x:0,y:0,w:w,h:25})||intersects(box,{x:0,y:h-25,w:190,h:25}))continue;
-   if(p.area<1000000&&tw>s*Math.sqrt(p.area/12364)*1.45)continue;
-   ctx.strokeText(p.name,x,y);ctx.fillText(p.name,x,y);used.push(box);
+  for(let i=-1;i<=1;i++){const anchor=x0+i*360*s;if(anchor<0||anchor>w)continue;
+   for(const [dx,dy] of labelOffsets(c.z)){const x=anchor+dx,y=y0+dy,box={x:x-tw/2-3,y:y-7,w:tw+6,h:14,id:p.code};
+    if(box.x<3||box.x+box.w>w-3||box.y<3||box.y+box.h>h-3||used.some(b=>intersects(b,box))||blocks.some(b=>intersects(b,box)))continue;
+    if(dx||dy){ctx.save();ctx.strokeStyle='rgba(36,59,53,.65)';ctx.lineWidth=.65;ctx.beginPath();ctx.moveTo(anchor,y0);ctx.lineTo(x,y);ctx.stroke();ctx.restore();}
+    ctx.strokeText(p.name,x,y);ctx.fillText(p.name,x,y);used.push(box);labelHits.push(box);break;
+   }
   }
  }
  ctx.restore();
@@ -109,29 +121,29 @@ function refineLater(){clearRefine();if(active&&!document.hidden&&needsRefine&&!
 function draw(now){
  raf=0;if(!active||!ctx||!w||!h||!land)return;const t=performance.now();
  if(animation){const p=clamp((now-animation.start)/animation.duration,0,1),e=smooth(0,1,p);weight=lerp(animation.from,animation.to,e);c.z=lerp(animation.zoomFrom,animation.zoomTo,e);if(p===1){animation=null;c=limitCamera(c,w,h,mode?1:0);}}
- const g=currentG(),moving=Boolean(animation||fingers.size||performance.now()<motionUntil);if(g>.0001&&texture){globeDraw(g,moving);needsRefine=moving;}else{flatDraw();if(politicalVisible(c.z,g))drawPolitical();needsRefine=false;clearRefine();}
+ const g=currentG();if(!politicalVisible(c.z,g)){labelHits=[];if(selectedCountry)closeCountry();}const moving=Boolean(animation||fingers.size||performance.now()<motionUntil);if(g>.0001&&texture){globeDraw(g,moving);needsRefine=moving;}else{flatDraw();if(politicalVisible(c.z,g))drawPolitical();needsRefine=false;clearRefine();}
  by('map-zoom').textContent=c.z.toFixed(1)+'×';by('map-mode').textContent=g>.96?'Глобус':g>.0001?'Перехід':mode?'Глобус · карта':'Карта';by('map-paint').textContent=(performance.now()-t).toFixed(1)+' мс';message.hidden=true;if(animation)schedule();else if(needsRefine&&!fingers.size)refineLater();
 }
 async function load(){if(land||loading)return;if(!ctx||typeof Path2D==='undefined'){message.textContent='Canvas недоступний';return;}loading=true;view.disabled=true;message.hidden=false;message.textContent='Завантаження карти…';try{const response=await fetch('./land.json?v=0.0.8');if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(typeof data.path!=='string'||!data.path.length)throw Error('Invalid map');land=new Path2D(data.path);view.disabled=false;schedule();}catch(e){message.textContent='Не вдалося завантажити карту. Відкрий гру повторно.';}finally{loading=false;}}
 function toggle(){
- if(!land)return;clearRefine();motionUntil=0;if(!mode&&!initTexture())return;
+ if(!land)return;closeCountry();clearRefine();motionUntil=0;if(!mode&&!initTexture())return;
  mode=!mode;view.setAttribute('aria-pressed',String(mode));view.setAttribute('aria-label',mode?'Повернути плоску карту':'Увімкнути вигляд глобуса');view.title=mode?'Плоска карта':'Глобус';by('map-view-text').textContent=mode?'Карта':'Глобус';
  const zoomTo=mode?1:c.z;
  if(reduced.matches){weight=mode?1:0;c.z=zoomTo;animation=null;c=limitCamera(c,w,h,weight);}else animation={from:weight,to:mode?1:0,zoomFrom:c.z,zoomTo,start:performance.now(),duration:380};schedule();
 }
 function stopAnimation(){if(animation){weight=animation.to;animation=null;}}
-function activate(id){active=id==='new';fingers.clear();clearRefine();motionUntil=0;if(active){size();load();schedule();}else if(raf){cancelAnimationFrame(raf);raf=0;}}
+function activate(id){active=id==='new';tap=null;if(!active)closeCountry();fingers.clear();clearRefine();motionUntil=0;if(active){size();load();schedule();}else if(raf){cancelAnimationFrame(raf);raf=0;}}
 function point(e){const r=field.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}
 function middle(a,b){return {x:(a.x+b.x)/2,y:(a.y+b.y)/2};}
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
 function pan(dx,dy){stopAnimation();const g=currentG(),degrees=lerp(1/(fit(w,h)*c.z),180/(Math.PI*radius(w,h,g)),g);c=limitCamera({z:c.z,lon:c.lon-dx*degrees,lat:c.lat+dy*degrees},w,h,mode?1:0);}
 function zoom(a,b,f){if(!w||!h||!Number.isFinite(f)||f<=0)return;stopAnimation();const old=c.z,z=clamp(old*f,1,16),s0=fit(w,h)*old,s1=fit(w,h)*z,g=currentG(),anchor=1-g;const lon=c.lon+((a.x-w/2)/s0-(b.x-w/2)/s1)*anchor;const lat=c.lat+(-(a.y-h/2)/s0+(b.y-h/2)/s1)*anchor;c=limitCamera({z,lon,lat},w,h,mode?1:0);if(g>.01)pan((b.x-a.x)*g,(b.y-a.y)*g);schedule();}
-field.addEventListener('pointerdown',e=>{if(!active||!w||fingers.size>=2)return;clearRefine();fingers.set(e.pointerId,point(e));try{field.setPointerCapture(e.pointerId);}catch(_){}});
-field.addEventListener('pointermove',e=>{if(!fingers.has(e.pointerId))return;motion();const before=[...fingers.values()];fingers.set(e.pointerId,point(e));const after=[...fingers.values()];if(after.length===1){pan(after[0].x-before[0].x,after[0].y-before[0].y);schedule();}else{const d=dist(...before);if(d>1)zoom(middle(...before),middle(...after),dist(...after)/d);}});
-for(const e of ['pointerup','pointercancel','lostpointercapture'])field.addEventListener(e,event=>{if(fingers.delete(event.pointerId)&&!fingers.size&&needsRefine){motion();refineLater();}});
+field.addEventListener('pointerdown',e=>{if(!active||!w||fingers.size>=2)return;clearRefine();const p=point(e);tap=fingers.size===0?{id:e.pointerId,x:p.x,y:p.y,t:performance.now()}:null;fingers.set(e.pointerId,p);try{field.setPointerCapture(e.pointerId);}catch(_){}});
+field.addEventListener('pointermove',e=>{if(!fingers.has(e.pointerId))return;const next=point(e);if(tap&&Math.hypot(next.x-tap.x,next.y-tap.y)>8)tap=null;motion();const before=[...fingers.values()];fingers.set(e.pointerId,next);const after=[...fingers.values()];if(after.length===1){pan(after[0].x-before[0].x,after[0].y-before[0].y);schedule();}else{const d=dist(...before);if(d>1)zoom(middle(...before),middle(...after),dist(...after)/d);}});
+for(const e of ['pointerup','pointercancel','lostpointercapture'])field.addEventListener(e,event=>{if(e==='pointerup'&&tap&&tap.id===event.pointerId&&performance.now()-tap.t<450&&fingers.size===1){const p=point(event);if(Math.hypot(p.x-tap.x,p.y-tap.y)<=8)selectAt(p);}tap=null;if(fingers.delete(event.pointerId)&&!fingers.size&&needsRefine){motion();refineLater();}});
 field.addEventListener('wheel',e=>{if(!w)return;e.preventDefault();motion();const p=point(e);zoom(p,p,Math.exp(-e.deltaY*.0015));},{passive:false});
 function center(f){motion();const p={x:w/2,y:h/2};zoom(p,p,f);}
-view.onclick=toggle;by('map-plus').onclick=()=>center(1.4);by('map-minus').onclick=()=>center(1/1.4);by('map-reset').onclick=reset;
+by('country-close').onclick=closeCountry;document.querySelectorAll('[data-hud]').forEach(b=>b.addEventListener('click',closeCountry));view.onclick=toggle;by('map-plus').onclick=()=>center(1.4);by('map-minus').onclick=()=>center(1/1.4);by('map-reset').onclick=reset;
 window.addEventListener('game:screen',e=>activate(e.detail));window.addEventListener('resize',size);if(window.ResizeObserver)new ResizeObserver(size).observe(field);
 document.addEventListener('visibilitychange',()=>{fingers.clear();clearRefine();if(document.hidden){if(raf){cancelAnimationFrame(raf);raf=0;}}else if(active){size();schedule();}});
 })();
