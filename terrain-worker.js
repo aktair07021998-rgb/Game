@@ -1,0 +1,2 @@
+'use strict';
+self.onmessage=async e=>{const {id,url}=e.data;try{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);let response,blob;try{response=await fetch(url,{signal:controller.signal,credentials:'omit'});if(!response.ok)throw Error('HTTP '+response.status);blob=await response.blob();}finally{clearTimeout(timer);}const bitmap=await createImageBitmap(blob);self.postMessage({id,bitmap,bytes:blob.size},[bitmap]);}catch(e){self.postMessage({id,error:e.message});}};
