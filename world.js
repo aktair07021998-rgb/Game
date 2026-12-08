@@ -64,11 +64,12 @@ let active=false,loading=false,land=null,w=0,h=0,dpr=1,c={z:1,lon:0,lat:0},raf=0
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
 let globalTerrain=null,globalTerrainLoading=false,globalTerrainRetry=0;
 function requestGlobalTerrain(){if(!terrainLayers.relief||!land||globalTerrain||globalTerrainLoading||performance.now()<globalTerrainRetry||!window.TerrainTiles?.available)return;globalTerrainLoading=true;mon?.status('Глобальний рельєф','Завантаження');window.TerrainTiles.worldTexture().then(img=>{globalTerrain=img;texture=null;if(mode||weight>0)initTexture();mon?.status('Глобальний рельєф','Готово','2048×1024');const st=window.TerrainCache?.stats();if(st)mon?.status('Terrain Cache','Активний',st.hits+' кеш · '+st.misses+' промахів');schedule();}).catch(e=>{globalTerrainRetry=performance.now()+30000;mon?.status('Глобальний рельєф','Помилка',e.message);}).finally(()=>globalTerrainLoading=false);}
+function paintOcean(k,W,H){const g=k.createLinearGradient(0,0,0,H);g.addColorStop(0,'#1c3949');g.addColorStop(.48,'#163746');g.addColorStop(1,'#122c3e');k.fillStyle=g;k.fillRect(0,0,W,H);}
 function initTexture(){
  if(texture)return true;
  try{
   const tc=document.createElement('canvas');tc.width=2048;tc.height=1024;const tctx=tc.getContext('2d',{willReadFrequently:true});
-  tctx.fillStyle='#142c3c';tctx.fillRect(0,0,2048,1024);tctx.scale(2048/360,2048/360);tctx.fillStyle='#779083';tctx.fill(land,'evenodd');if(globalTerrain&&terrainLayers.relief){tctx.save();tctx.clip(land,'evenodd');tctx.drawImage(globalTerrain,0,0,360,180);tctx.restore();}tctx.strokeStyle='#a1b5a4';tctx.lineWidth=.25;tctx.stroke(land);
+  paintOcean(tctx,2048,1024);tctx.scale(2048/360,2048/360);tctx.fillStyle='#779083';tctx.fill(land,'evenodd');if(globalTerrain&&terrainLayers.relief){tctx.save();tctx.clip(land,'evenodd');tctx.drawImage(globalTerrain,0,0,360,180);tctx.restore();}tctx.strokeStyle='#a1b5a4';tctx.lineWidth=.25;tctx.stroke(land);
   texture=tctx.getImageData(0,0,2048,1024);mon?.status('Глобус','Готово','2048×1024');return true;
  }catch(e){mon?.status('Глобус','Помилка',e.message);console.warn('Globe texture:',e);by('map-mode').textContent='Помилка глобуса';return false;}
 }
@@ -98,7 +99,7 @@ function drawDetail(entries,s,cx,cy,fill){
 }
 function useDetail(){return detail&&detailVisible(c.z,currentG());}
 mon?.status('Детальна географія','Очікує','від 3×');
-function flatDraw(){const s=fit(w,h)*c.z,lat=flatLat(c.lat,s,h),cx=w/2-(c.lon+180)*s,cy=h/2-(90-lat)*s;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#142c3c';ctx.fillRect(0,0,w,h);ctx.save();ctx.beginPath();ctx.rect(w/2-180*s,h/2-(90-lat)*s,360*s,180*s);ctx.clip();ctx.fillStyle='#779083';ctx.strokeStyle='#a1b5a4';ctx.lineJoin='round';ctx.lineCap='round';if(useDetail()){drawDetail(detail.land,s,cx,cy,true);}else for(const i of visibleCopies(cx,s,w)){ctx.save();ctx.translate(cx+i*360*s,cy);ctx.scale(s,s);ctx.fill(land,'evenodd');ctx.lineWidth=.65/s;ctx.stroke(land);ctx.restore();}ctx.restore();}
+function flatDraw(){const s=fit(w,h)*c.z,lat=flatLat(c.lat,s,h),cx=w/2-(c.lon+180)*s,cy=h/2-(90-lat)*s;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#142c3c';ctx.fillRect(0,0,w,h);if(c.z<8)paintOcean(ctx,w,h);ctx.save();ctx.beginPath();ctx.rect(w/2-180*s,h/2-(90-lat)*s,360*s,180*s);ctx.clip();ctx.fillStyle='#779083';ctx.strokeStyle='#a1b5a4';ctx.lineJoin='round';ctx.lineCap='round';if(useDetail()){drawDetail(detail.land,s,cx,cy,true);}else for(const i of visibleCopies(cx,s,w)){ctx.save();ctx.translate(cx+i*360*s,cy);ctx.scale(s,s);ctx.fill(land,'evenodd');ctx.lineWidth=.65/s;ctx.stroke(land);ctx.restore();}ctx.restore();}
 async function loadPolitical(){
  if(political||politicalLoading||performance.now()<politicalRetryAt)return;
  politicalLoading=true;mon?.status('Політичний шар','Завантаження');const started=performance.now();
