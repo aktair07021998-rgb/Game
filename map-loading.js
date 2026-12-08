@@ -1,0 +1,9 @@
+(()=>{'use strict';
+let job=null,ready=false,state={phase:'idle',done:0,total:0,failed:0,ms:0},token=0;
+function ui(){const el=document.getElementById('map-loading');if(!el)return;el.hidden=state.phase!=='loading';document.getElementById('map-loading-progress').value=state.total?state.done/state.total:0;document.getElementById('map-loading-label').textContent=state.done+' / '+state.total+' текстур · '+state.failed+' недоступно';}
+function run(){if(ready||job)return job;const id=++token,start=performance.now();state={phase:'loading',done:0,total:0,failed:0,ms:0};ui();let timer;const work=Promise.resolve().then(()=>window.TerrainTiles.prepare((done,total,failed)=>{if(id===token&&state.phase==='loading'){Object.assign(state,{done,total,failed});ui();}}));job=Promise.race([work,new Promise(resolve=>{timer=setTimeout(()=>resolve({timeout:true}),18000);})]).then(result=>{if(id!==token)return;ready=true;state.phase=result?.timeout?'timeout':state.failed?'partial':'ready';}).catch(()=>{if(id===token){ready=true;state.phase='partial';}}).finally(()=>{clearTimeout(timer);if(id===token){state.ms=performance.now()-start;job=null;ui();window.dispatchEvent(new Event('map:prepared'));}});return job;}
+function skip(){if(state.phase!=='loading')return;token++;ready=true;job=null;state.phase='skipped';ui();window.dispatchEvent(new Event('map:prepared'));}
+document.getElementById('map-loading-skip').onclick=skip;
+window.addEventListener('game:screen',e=>{if(e.detail==='new'&&window.TerrainTiles?.available)run();else if(e.detail!=='new')skip();});
+window.MapLoading={run,skip,stats:()=>({...state})};window.GameSystem?.register('Map Loading',window.MapLoading.stats);
+})();
