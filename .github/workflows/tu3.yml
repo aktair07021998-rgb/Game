@@ -1,0 +1,35 @@
+name: TU3 stage 1
+on:
+  push:
+    branches: [technical-upgrade-3.0]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          set -e
+          for f in *.js; do node --check "$f"; done
+          for f in tests/*-core.mjs tests/adaptive-quality.mjs; do node "$f"; done
+  shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 >/tmp/tu3-http.log 2>&1 &
+          node tools/build_world_shard.mjs 4 1 1 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tu3-lod4-shard-sample
+          path: assets/world/
+          if-no-files-found: error

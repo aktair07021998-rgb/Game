@@ -1,0 +1,4 @@
+import assert from 'node:assert/strict';import {shardPlan,levelPlan,validateIndex} from '../tools/world-pack-plan.mjs';
+assert.equal(levelPlan(11).shards,16384);assert.equal(levelPlan(11).tiles,4194304);
+assert.equal(shardPlan(2,0,0).tiles.length,16);assert.equal(shardPlan(4,1,1,4).tiles[0].key,'4/4/4');assert.throws(()=>shardPlan(4,4,0,4));assert.throws(()=>shardPlan(12,0,0));assert.throws(()=>shardPlan(4,0,0,3));
+const p=shardPlan(2,0,0,2),sha='a'.repeat(64),i={schema:'tu3-shard-v1',style:'biome1',id:p.id,side:p.side,bytes:20,sha256:sha,tiles:p.tiles.map((t,n)=>({key:t.key,offset:n*5,bytes:5,sha256:sha}))};assert.ok(validateIndex(i));assert.throws(()=>validateIndex({...i,tiles:i.tiles.slice(1)}));assert.throws(()=>validateIndex({...i,tiles:i.tiles.map(t=>({...t,offset:0}))}));console.log('World shard planning and index checks passed');
