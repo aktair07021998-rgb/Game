@@ -1,0 +1,5 @@
+(()=>{'use strict';let worker=null,seq=0;const jobs=new Map(),stats={done:0,failed:0,bytes:0};function failAll(){for(const j of jobs.values()){clearTimeout(j.timer);j.reject(Error('Worker unavailable'));}jobs.clear();if(worker)worker.terminate();worker=null;}
+try{if(typeof Worker!=='undefined'&&typeof createImageBitmap!=='undefined'){worker=new Worker('./terrain-worker.js?v=tu1');worker.onmessage=e=>{const d=e.data,j=jobs.get(d.id);if(!j){d.bitmap?.close();return;}jobs.delete(d.id);clearTimeout(j.timer);if(d.error){stats.failed++;j.reject(Error(d.error));}else{stats.done++;stats.bytes+=d.bytes;window.MapAssets?.addBytes(d.bytes);j.resolve(d.bitmap);}};worker.onerror=failAll;}}catch(e){worker=null;}
+function image(url){if(!worker)return Promise.reject(Error('Worker unavailable'));return new Promise((resolve,reject)=>{const id=++seq,timer=setTimeout(()=>{jobs.delete(id);stats.failed++;reject(Error('Worker timeout'));},17000);jobs.set(id,{resolve,reject,timer});worker.postMessage({id,url});});}
+window.TerrainWorker={image,available:()=>!!worker,stats:()=>({...stats,pending:jobs.size})};
+})();
