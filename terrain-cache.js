@@ -1,0 +1,8 @@
+(()=>{'use strict';
+const LIMIT=240,VERSION='terrain-render-v2';let dbPromise=null,hits=0,misses=0,writes=0,errors=0;
+function db(){if(dbPromise)return dbPromise;dbPromise=new Promise(resolve=>{try{const r=indexedDB.open('GameTerrainCache',1);r.onupgradeneeded=()=>{const store=r.result.createObjectStore('tiles',{keyPath:'key'});store.createIndex('at','at');};r.onsuccess=()=>resolve(r.result);r.onerror=r.onblocked=()=>resolve(null);}catch(e){resolve(null);}});return dbPromise;}
+async function get(key){const d=await db();if(!d){misses++;return null;}return new Promise(resolve=>{try{const r=d.transaction('tiles','readonly').objectStore('tiles').get(VERSION+':'+key);r.onsuccess=()=>{if(r.result?.blob){hits++;resolve(r.result.blob);}else{misses++;resolve(null);}};r.onerror=()=>{errors++;resolve(null);};}catch(e){errors++;resolve(null);}});}
+async function put(key,canvas){try{const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));if(!blob)return;const d=await db();if(!d)return;const tx=d.transaction('tiles','readwrite'),store=tx.objectStore('tiles');store.put({key:VERSION+':'+key,blob,at:Date.now()});const count=store.count();count.onsuccess=()=>{let excess=count.result-LIMIT;if(excess<=0)return;const cursor=store.index('at').openCursor();cursor.onsuccess=()=>{const c=cursor.result;if(c&&excess-->0){c.delete();c.continue();}};};tx.oncomplete=()=>writes++;tx.onerror=()=>errors++;}catch(e){errors++;}}
+async function decode(blob){if(!blob)return null;const u=URL.createObjectURL(blob);try{return await new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=reject;i.src=u;});}finally{URL.revokeObjectURL(u);}}
+window.TerrainCache={get,put,decode,stats:()=>({hits,misses,writes,errors})};
+})();
