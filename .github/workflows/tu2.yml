@@ -14,3 +14,4 @@ jobs:
           node-version: '22'
       - run: for f in *.js; do node --check "$f"; done
       - run: node tests/system-core.mjs
+      - run: node tests/geometry-core.mjs

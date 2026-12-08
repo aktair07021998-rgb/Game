@@ -1,0 +1,5 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
+const window={};vm.runInNewContext(fs.readFileSync('geometry-core.js','utf8'),{window,Map,WeakMap,Set,Math,Number,Array});const g=window.MapGeometry;
+const entries=Array.from({length:500},(_,i)=>{const x=(i*17)%360,y=(i*13)%180;return {b:[x,y,x+12,y+7],i};});
+for(const [s,cx,cy,w,h] of [[1,0,0,400,200],[10,-700,-500,800,400],[100,-15000,-6000,800,600],[3,1000,0,800,600]]){const expected=entries.filter(e=>cx+e.b[2]*s>=-2&&cx+e.b[0]*s<=w+2&&cy+e.b[3]*s>=-2&&cy+e.b[1]*s<=h+2).map(e=>e.i);assert.equal(JSON.stringify(g.query(entries,s,cx,cy,w,h).map(e=>e.i)),JSON.stringify(expected));}
+let n=0;assert.equal(g.mask(entries,'a',()=>++n),1);assert.equal(g.mask(entries,'a',()=>++n),1);assert.equal(g.mask(entries,'b',()=>++n),2);assert.equal(g.stats().maskHits,1);console.log('Geometry visibility and mask tests passed');
