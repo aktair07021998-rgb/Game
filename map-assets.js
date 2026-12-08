@@ -9,7 +9,8 @@ function cancelQueued(predicate){for(let i=queue.length-1;i>=0;i--){const j=queu
 function get(key){const v=memory.get(key);if(!v)return null;memory.delete(key);memory.set(key,v);stats.ramHits++;return v.value;}
 function put(key,value,bytes){if(memory.has(key)){ramBytes-=memory.get(key).bytes;memory.delete(key);}memory.set(key,{value,bytes});ramBytes+=bytes;while(ramBytes>ramLimit&&memory.size>1){const k=memory.keys().next().value;ramBytes-=memory.get(k).bytes;memory.delete(k);stats.evicted++;}publish();return value;}
 async function loadManifest(){if(!manifestJob)manifestJob=fetch('./assets/terrain/manifest.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(m=>{manifest=['tu1-v1','tu1-v2'].includes(m?.revision)?m:null;return manifest;}).catch(()=>null);return manifestJob;}
+function renderedEntries(){return manifest?.style==='biome1'?Object.entries(manifest.rendered||{}):[];}
 function renderedPath(key){return manifest?.style==='biome1'?manifest.rendered?.[key]||null:null;}
 function assetPath(key){return manifest?.tiles?.[key]||null;}
-window.MapAssets={submit,cancelQueued,get,put,loadManifest,assetPath,renderedPath,stats:()=>({...stats,queued:queue.length,ramBytes,ramLimit,ramEntries:memory.size,meanMs:stats.completed?stats.loadMs/(stats.completed+stats.failed):0}),addBytes:n=>stats.networkBytes+=n};
+window.MapAssets={submit,cancelQueued,get,put,loadManifest,assetPath,renderedPath,renderedEntries,stats:()=>({...stats,queued:queue.length,ramBytes,ramLimit,ramEntries:memory.size,meanMs:stats.completed?stats.loadMs/(stats.completed+stats.failed):0}),addBytes:n=>stats.networkBytes+=n};
 })();
