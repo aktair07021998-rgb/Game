@@ -1,0 +1,25 @@
+name: TU1 resource pack verification
+on:
+  push:
+    branches: [technical-upgrade-1.0]
+    paths: ['tools/**','terrain-tiles.js','map-assets.js','.github/workflows/tu1.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: for f in *.js; do node --check "$f"; done
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 > /tmp/tu1-http.log 2>&1 &
+          node tools/build_rendered.mjs 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tu1-rendered-pack
+          path: assets/terrain/
