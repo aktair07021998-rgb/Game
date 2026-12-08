@@ -1,1 +1,1 @@
-TU2.1 experimental preview 0.0.49. Stable root unchanged. Browser acceptance pending.
+TU2.1 experimental preview 0.0.49. Includes 80 validated LOD 2–3 WebP tiles. Stable root unchanged. Browser acceptance pending.
