@@ -1,0 +1,16 @@
+name: TU2 checks
+on:
+  push:
+    branches: [technical-upgrade-2.0]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: for f in *.js; do node --check "$f"; done
+      - run: node tests/system-core.mjs

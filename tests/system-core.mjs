@@ -1,0 +1,3 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
+const window={addEventListener(){}};vm.runInNewContext(fs.readFileSync('system-core.js','utf8'),{window,Date,Map,Number,Math,TypeError,String,Object});
+const s=window.GameSystem;s.record(10);s.record(20);s.record(30);assert.equal(s.benchmark().mean,20);assert.equal(s.benchmark().p95,30);s.reset();assert.equal(s.benchmark().count,0);s.register('broken',()=>{throw Error('test')});assert.equal(s.snapshot().broken.error,'test');console.log('System core tests passed');
