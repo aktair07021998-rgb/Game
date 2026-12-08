@@ -1,0 +1,9 @@
+(()=>{'use strict';
+let atlas=null,job=null;
+const url='https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/july/world.200407.3x5400x2700.jpg';
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+function load(){if(job)return job;job=(async()=>{try{const cached=await window.TerrainCache?.get('nasa-bmng-july-2004');let img=cached?await window.TerrainCache.decode(cached):null;if(!img)img=await new Promise((ok,no)=>{const a=new Image();a.crossOrigin='anonymous';const timer=setTimeout(()=>no(Error('Blue Marble timeout')),18000);a.onload=()=>{clearTimeout(timer);ok(a);};a.onerror=()=>{clearTimeout(timer);no(Error('Blue Marble unavailable'));};a.src=url;});const c=document.createElement('canvas');c.width=2048;c.height=1024;const k=c.getContext('2d',{willReadFrequently:true});k.drawImage(img,0,0,c.width,c.height);atlas={w:c.width,h:c.height,data:k.getImageData(0,0,c.width,c.height).data};if(!cached)window.TerrainCache?.put('nasa-bmng-july-2004',c);return true;}catch(e){console.warn('Land cover:',e);return false;}})();return job;}
+function sample(lon,lat){if(!atlas)return null;const x=clamp(Math.floor((lon+180)/360*atlas.w),0,atlas.w-1),y=clamp(Math.floor((90-lat)/180*atlas.h),0,atlas.h-1),i=(y*atlas.w+x)*4;return [atlas.data[i]/255,atlas.data[i+1]/255,atlas.data[i+2]/255];}
+function color(lon,lat,e){const a=sample(lon,lat);if(!a)return null;const [r,g,b]=a,lum=.299*r+.587*g+.114*b;if(b>r*1.35&&b>g*1.1)return null;const ice=clamp((Math.min(r,g,b)-.56)*3,0,1),dry=clamp((r-g)*5+(r-b)*1.3,0,1),green=clamp((g-r)*5+(g-b)*.8,0,1);let base=[.48,.57,.34];const mix=(c,w)=>base=base.map((v,i)=>v+(c[i]-v)*w);mix([.72,.59,.39],dry);mix([.25,.43,.25],green);mix([.85,.88,.87],ice);const shade=clamp((lum-.4)*.23,-.09,.12);return base.map(v=>clamp(v+shade,0,1));}
+window.WorldBiomes={load,color,ready:()=>!!atlas};
+})();
