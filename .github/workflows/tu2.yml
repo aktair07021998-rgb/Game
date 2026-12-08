@@ -15,3 +15,4 @@ jobs:
       - run: for f in *.js; do node --check "$f"; done
       - run: node tests/system-core.mjs
       - run: node tests/geometry-core.mjs
+      - run: node tests/render-core.mjs
