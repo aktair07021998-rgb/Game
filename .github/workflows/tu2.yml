@@ -17,3 +17,4 @@ jobs:
       - run: node tests/geometry-core.mjs
       - run: node tests/render-core.mjs
       - run: node tests/camera-core.mjs
+      - run: node tests/adaptive-quality.mjs
