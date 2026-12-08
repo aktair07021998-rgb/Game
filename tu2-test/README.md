@@ -1,1 +1,1 @@
-Experimental TU2 preview 0.0.41. Root stable game is unchanged. Generated Z2 pack is currently a CI artifact; external DEM fallback remains active. No full browser acceptance yet.
+TU2.1 experimental preview 0.0.49. Stable root unchanged. Browser acceptance pending.

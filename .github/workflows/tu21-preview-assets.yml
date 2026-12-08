@@ -1,0 +1,38 @@
+name: TU2.1 preview assets
+on:
+  push:
+    branches: [develop]
+    paths: ['.github/workflows/tu21-preview-assets.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tu21-world-pack
+          run-id: 47979817529
+          github-token: ${{ github.token }}
+          path: tu2-test/assets/terrain
+      - name: Validate complete pack
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, hashlib
+          root=pathlib.Path('tu2-test')
+          m=json.loads((root/'assets/terrain/manifest.json').read_text())
+          assert len(m['rendered'])==80
+          for k,v in m['rendered'].items():
+              b=(root/v).read_bytes()
+              assert len(b)==m['metadata'][k]['bytes']
+              assert hashlib.sha256(b).hexdigest()==m['metadata'][k]['sha256']
+          PY
+      - name: Store pack on isolated branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f tu2-test/assets/terrain
+          git commit -m "Attach verified TU2.1 preview resource pack"
+          git push origin HEAD:refs/heads/tu21-preview-assets
