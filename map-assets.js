@@ -11,9 +11,10 @@ function cancelQueued(predicate){for(let i=queue.length-1;i>=0;i--){const j=queu
 function promote(key,priority){const j=inflight.get(key);if(j)j.priority=Math.min(j.priority,priority);}
 function get(key){const v=memory.get(key);if(!v)return null;memory.delete(key);memory.set(key,v);stats.ramHits++;return v.value;}
 function put(key,value,bytes){if(memory.has(key)){ramBytes-=memory.get(key).bytes;memory.delete(key);}memory.set(key,{value,bytes});ramBytes+=bytes;while(ramBytes>ramLimit&&memory.size>1){const k=victim();ramBytes-=memory.get(k).bytes;memory.delete(k);stats.evicted++;}publish();return value;}
-async function loadManifest(){if(!manifestJob)manifestJob=fetch('./assets/terrain/manifest.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(m=>{manifest=['tu1-v1','tu1-v2'].includes(m?.revision)?m:null;return manifest;}).catch(()=>null);return manifestJob;}
-function renderedEntries(){return manifest?.style==='biome1'?Object.entries(manifest.rendered||{}):[];}
-function renderedPath(key){return manifest?.style==='biome1'?manifest.rendered?.[key]||null:null;}
+async function loadManifest(){if(!manifestJob)manifestJob=fetch('./assets/terrain/manifest.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(m=>{manifest=['tu1-v1','tu1-v2','tu21-v1'].includes(m?.revision)?m:null;return manifest;}).catch(()=>null);return manifestJob;}
+function renderedEntries(){return window.PackPolicy?.entries(manifest)??[];}
+function renderedPath(key){const url=manifest?.rendered?.[key];return manifest?.style==='biome1'&&window.PackPolicy?.valid(key,url)?url:null;}
+function renderedMeta(key){return manifest?.metadata?.[key]||null;}
 function assetPath(key){return manifest?.tiles?.[key]||null;}
-window.MapAssets={submit,cancelQueued,promote,protect,get,put,loadManifest,assetPath,renderedPath,renderedEntries,stats:()=>({...stats,queued:queue.length,ramBytes,ramLimit,ramEntries:memory.size,protectedEntries:[...pinned].filter(k=>memory.has(k)).length,meanMs:stats.completed+stats.failed?stats.loadMs/(stats.completed+stats.failed):0}),addBytes:n=>stats.networkBytes+=n};
+window.MapAssets={submit,cancelQueued,promote,protect,get,put,loadManifest,assetPath,renderedPath,renderedMeta,renderedEntries,stats:()=>({...stats,queued:queue.length,ramBytes,ramLimit,ramEntries:memory.size,protectedEntries:[...pinned].filter(k=>memory.has(k)).length,meanMs:stats.completed+stats.failed?stats.loadMs/(stats.completed+stats.failed):0}),addBytes:n=>stats.networkBytes+=n};
 })();
