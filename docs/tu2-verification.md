@@ -1,0 +1,2 @@
+# TU2 integration verification
+Browser checks compare immutable stable 0.0.32 with candidate on Chromium desktop and mobile-sized viewports, cold then warm browser context. First map time is wall-clock click to first map message hidden, not full terrain readiness. Automated screenshots and monitor snapshots are archived. Software WebGL CI is not a real phone/GPU benchmark; no release or Pages deployment is performed. Candidate gets prebuilt Z2 pack; baseline remains unchanged. This tests the complete candidate configuration, not isolated effects of individual cores.

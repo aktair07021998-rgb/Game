@@ -7,14 +7,46 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: '494861626054562e66d8a2bd81bf6add721c8b93'
+          path: baseline
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: for f in *.js; do node --check "$f"; done
-      - run: node tests/system-core.mjs
-      - run: node tests/geometry-core.mjs
-      - run: node tests/render-core.mjs
-      - run: node tests/camera-core.mjs
-      - run: node tests/adaptive-quality.mjs
+      - working-directory: candidate
+        run: |
+          for f in *.js; do node --check "$f"; done
+          for f in tests/*-core.mjs tests/adaptive-quality.mjs; do node "$f"; done
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Build candidate resource pack
+        working-directory: candidate
+        run: |
+          python3 -m http.server 8765 >/tmp/pack-http.log 2>&1 &
+          SERVER=$!
+          trap 'kill "$SERVER" || true' EXIT
+          node tools/build_rendered.mjs 2
+      - name: Browser integration and comparison
+        run: |
+          mkdir -p candidate/reports
+          python3 -m http.server 8765 >/tmp/compare-http.log 2>&1 &
+          cd candidate
+          node tests/browser-integration.mjs
+      - name: Package experimental game
+        if: success()
+        run: |
+          cd candidate
+          zip -qr ../game-tu2-test.zip . -x '.git/*' 'node_modules/*' 'reports/*' '.github/*'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tu2-verification
+          path: |
+            candidate/reports/
+            game-tu2-test.zip
