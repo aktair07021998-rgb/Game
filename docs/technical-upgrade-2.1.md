@@ -1,0 +1,3 @@
+# Technical Upgrade 2.1
+Baseline c81dd1a2fda8c427ebee7e9f893f7df7d8defd05. User test: 4973 renders, 0.672 ms mean CPU render, 77.1 MiB accounted network, 1218 RAM evictions, 100 retained cancellation errors. 2239 submitted-minus-completed tasks with no pending work imply missing accounting, not necessarily stuck tasks.
+Stage 0: backup. Stage 1: scheduler cancellation accounting, avoid orphan rejected promises, promote existing request, diagnostics distinction. Next: cache budgets and eviction, streaming/prefetch, transition cleanup, resource pack integration, benchmark history, full browser checks. Stable untouched.

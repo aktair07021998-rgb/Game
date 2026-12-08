@@ -7,7 +7,7 @@ function record(ms){if(!Number.isFinite(ms)||ms<0)return;total+=ms;count++;peak=
 function benchmark(){const sorted=samples.slice().sort((a,b)=>a-b);return {count,mean:count?total/count:null,peak:count?peak:null,p95:sorted.length?sorted[Math.ceil(sorted.length*.95)-1]:null,window:sorted.length};}
 function reset(){samples.length=0;total=count=peak=0;}
 window.addEventListener('error',e=>error('JS',e.message||'Resource error'));
-window.addEventListener('unhandledrejection',e=>error('Promise',e.reason?.message||e.reason));
+window.addEventListener('unhandledrejection',e=>{if(e.reason?.name==='ResourceCancelled')return;error('Promise',e.reason?.message||e.reason);});
 register('Asset Core',()=>window.MapAssets?.stats()||null);
 register('Storage Core',()=>window.TerrainCache?.stats()||null);
 register('Worker Core',()=>window.TerrainWorker?.stats()||null);

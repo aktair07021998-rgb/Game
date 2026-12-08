@@ -1,0 +1,18 @@
+name: TU2.1 core checks
+on:
+  push:
+    branches: [technical-upgrade-2.1]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          set -e
+          for f in *.js; do node --check "$f"; done
+          for f in tests/*-core.mjs tests/adaptive-quality.mjs; do node "$f"; done
